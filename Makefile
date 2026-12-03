@@ -1,5 +1,5 @@
 # Cobro Inmediato for WooCommerce: one entry point for every dev task.
-# Needs GNU Make, uv, Node.js 22+, PHP 8.2+ and Composer (gitleaks for scan-secrets).
+# Needs GNU Make, Docker, uv, Node.js 22+, PHP 8.2+ and Composer (gitleaks for scan-secrets).
 # Run `make help` for the list of targets.
 
 SHELL := bash
@@ -9,6 +9,7 @@ SHELL := bash
 PLUGIN_SLUG := cobro-inmediato
 PLUGIN_DIR  := plugin/$(PLUGIN_SLUG)
 BUILD_DIR   := build
+COMPOSE     := docker compose -f docker/compose.yml
 
 .PHONY: help
 help: ## List the available targets
@@ -28,10 +29,29 @@ setup-infra: ## Install the CDK app's Python dependencies and the pinned CDK CLI
 setup-plugin: ## Install the plugin's Composer dependencies
 	cd $(PLUGIN_DIR) && composer install --no-interaction --no-progress
 
+# --- Local store (Docker) ----------------------------------------------------
+
+.PHONY: up down reset wp smoke
+up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
+	$(COMPOSE) up --detach --wait db wordpress mailpit
+	$(COMPOSE) run --rm wpcli
+
+down: ## Stop the local store and keep its data
+	$(COMPOSE) --profile tools down --remove-orphans
+
+reset: ## Stop the local store and delete its data; the next `make up` starts from scratch
+	$(COMPOSE) --profile tools down --remove-orphans --volumes
+
+wp: ## Run WP-CLI in the local store, e.g. make wp CMD="plugin list"
+	$(COMPOSE) --progress quiet run --rm wpcli wp $(CMD)
+
+smoke: ## Check that the running local store is set up as expected
+	bash docker/smoke.sh
+
 # --- Lint and static analysis ------------------------------------------------
 
-.PHONY: lint lint-backend lint-infra lint-plugin fmt
-lint: lint-backend lint-infra lint-plugin ## Run every linter and type checker
+.PHONY: lint lint-backend lint-infra lint-plugin lint-docker fmt
+lint: lint-backend lint-infra lint-plugin lint-docker ## Run every linter and type checker
 
 lint-backend: ## Ruff and mypy --strict on the backend
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy
@@ -41,6 +61,10 @@ lint-infra: ## Ruff and mypy --strict on the CDK app
 
 lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the plugin
 	cd $(PLUGIN_DIR) && composer validate --strict && composer lint && composer phpcs && composer phpstan
+
+lint-docker: ## Validate the Compose file and shellcheck the dev environment scripts
+	$(COMPOSE) config --quiet
+	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/wordpress/bootstrap.sh
 
 fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 	cd backend && uv run ruff check --fix . && uv run ruff format .
