@@ -1,0 +1,34 @@
+[project]
+name = "cobro-inmediato-backend"
+version = "0.1.0"
+description = "Python Lambdas behind Cobro Inmediato for WooCommerce: instant CoDi payments via the Pey API."
+license = "GPL-2.0-or-later"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "mypy>=1.19",
+  "pytest>=9.0",
+  "ruff>=0.15",
+]
+
+[tool.uv]
+# Lambda code is bundled from src/ by CDK; it is never built or published as a wheel.
+package = false
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+mypy_path = "src"
+explicit_package_bases = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true

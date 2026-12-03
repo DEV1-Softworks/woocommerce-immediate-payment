@@ -1,0 +1,13 @@
+{
+  "name": "cobro-inmediato-infra",
+  "version": "0.1.0",
+  "description": "Pins the AWS CDK CLI used to synthesize and deploy the infra app.",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "aws-cdk": "2.1149.0"
+  }
+}

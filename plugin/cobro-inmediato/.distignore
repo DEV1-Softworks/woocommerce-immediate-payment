@@ -1,0 +1,14 @@
+# Development-only files left out of the installable plugin (see `make plugin-dist`).
+# One pattern per line; each matches a file or directory name at any depth.
+.distignore
+.phpunit.result.cache
+composer.json
+composer.lock
+node_modules
+package.json
+package-lock.json
+phpcs.xml.dist
+phpstan.neon.dist
+phpunit.xml.dist
+tests
+vendor

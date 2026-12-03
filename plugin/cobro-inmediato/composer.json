@@ -1,0 +1,40 @@
+{
+	"name": "dev1-softworks/cobro-inmediato",
+	"description": "Instant CoDi payments for WooCommerce, powered by the Pey API. Not affiliated with Pey or Banco de México.",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"php": ">=8.2"
+	},
+	"require-dev": {
+		"dealerdirect/phpcodesniffer-composer-installer": "^1.2",
+		"php-parallel-lint/php-parallel-lint": "^1.4",
+		"php-stubs/woocommerce-stubs": "^11.3",
+		"phpstan/extension-installer": "^1.4",
+		"phpstan/phpstan": "^2.3",
+		"szepeviktor/phpstan-wordpress": "^2.0",
+		"wp-coding-standards/wpcs": "^3.4"
+	},
+	"config": {
+		"allow-plugins": {
+			"dealerdirect/phpcodesniffer-composer-installer": true,
+			"phpstan/extension-installer": true
+		},
+		"platform": {
+			"php": "8.2.0"
+		},
+		"sort-packages": true
+	},
+	"scripts": {
+		"lint": "parallel-lint --exclude vendor --exclude vendor-prefixed --exclude node_modules .",
+		"phpcs": "phpcs",
+		"phpcbf": "phpcbf",
+		"phpstan": "phpstan analyse --memory-limit=1G --no-progress"
+	},
+	"scripts-descriptions": {
+		"lint": "Check every PHP file for syntax errors.",
+		"phpcs": "Check the code against the WordPress Coding Standards.",
+		"phpcbf": "Fix the coding-standard violations that can be fixed automatically.",
+		"phpstan": "Run static analysis (level 8) with the WordPress and WooCommerce stubs."
+	}
+}
