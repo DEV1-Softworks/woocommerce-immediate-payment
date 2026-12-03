@@ -22,6 +22,9 @@ select = [
   "TRY",          # exception handling
   "RUF",          # ruff-specific
 ]
+ignore = [
+  "TRY003",       # an f-string message at the raise site reads better than one class per message
+]
 
 [lint.per-file-ignores]
 # Tests assert freely and use literal sample values.
@@ -30,7 +33,11 @@ select = [
 "backend/scripts/**" = ["T20"]
 
 [lint.isort]
-known-first-party = ["cobro_inmediato", "pey_client", "stacks"]
+known-first-party = ["cobro_inmediato", "local_adapter", "pey_client", "stacks"]
 
 [format]
 quote-style = "double"
+
+[lint.pylint]
+# CDK constructs take their settings as keyword arguments.
+max-args = 8

@@ -4,10 +4,15 @@ version = "0.1.0"
 description = "Python Lambdas behind Cobro Inmediato for WooCommerce: instant CoDi payments via the Pey API."
 license = "GPL-2.0-or-later"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "aws-lambda-powertools>=3",
+    "boto3>=1.40",
+]
 
 [dependency-groups]
 dev = [
+  "boto3-stubs[dynamodb]>=1.44.18",
+  "moto[dynamodb]>=5",
   "mypy>=1.19",
   "pytest>=9.0",
   "ruff>=0.15",
@@ -22,13 +27,14 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
-mypy_path = "src"
+mypy_path = "src:."
 explicit_package_bases = true
-files = ["src", "tests"]
+files = ["src", "local_adapter", "tests"]
 
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["src"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+# "." makes local_adapter importable; it lives outside src/ so it is never bundled.
+pythonpath = ["src", "."]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
 xfail_strict = true
