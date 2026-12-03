@@ -17,15 +17,43 @@ is confirmed. Each store charges into its own Pey account.
 - `backend/`: Python 3.13 AWS Lambda functions behind API Gateway, with data in DynamoDB.
   Every call to Pey and every Pey webhook goes through here.
 - `infra/`: the AWS CDK app (Python) that deploys everything.
+- `docker/`: the local store used for development and demos.
 - `docs/`: documentation, including [known gaps in the Pey API docs](docs/known-gaps.md).
+
+## Local store
+
+With Docker running, one command gives you a WooCommerce store with the plugin installed:
+
+```sh
+make up
+```
+
+It serves the store at http://localhost:8080 in Mexican Spanish, with prices in MXN and three
+sample products ($1, $50 and $500). The plugin directory is mounted into the container, so
+edits to the PHP files apply on the next page load. Every email the store sends is caught by
+Mailpit at http://localhost:8025.
+
+The first `make up` generates the administrator password and prints it once; save it then.
+Later runs change nothing and print no password.
+
+```sh
+make smoke                    # check the running store is set up as expected
+make wp CMD="plugin list"     # run any WP-CLI command in the store
+make down                     # stop the store, keep its data
+make reset                    # stop it and delete its data
+```
+
+Ports, the WooCommerce version and the admin account can be changed in `docker/.env`; see
+[docker/.env.example](docker/.env.example).
 
 ## Development
 
-You need GNU Make, [uv](https://docs.astral.sh/uv/), Node.js 22+, PHP 8.2+ and Composer.
+You need GNU Make, Docker, [uv](https://docs.astral.sh/uv/), Node.js 22+, PHP 8.2+ and
+Composer.
 
 ```sh
 make setup   # install every dependency from the lock files
-make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan
+make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck
 make test    # pytest for the backend and the CDK app
 make synth   # cdk synth
 make help    # everything else
