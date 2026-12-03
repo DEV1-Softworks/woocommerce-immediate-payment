@@ -1,0 +1,16 @@
+parameters:
+	level: 8
+	phpVersion:
+		min: 80200
+		max: 80599
+	paths:
+		- .
+	excludePaths:
+		analyseAndScan:
+			- vendor
+			- vendor-prefixed (?)
+			- node_modules (?)
+			- build (?)
+	scanFiles:
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-packages-stubs.php
