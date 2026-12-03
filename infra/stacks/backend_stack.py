@@ -1,22 +1,190 @@
 """The multi-tenant payment backend."""
 
+import json
 from typing import Any
 
-from aws_cdk import Stack
+import jsii
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_apigateway as apigateway
+from aws_cdk import aws_apigatewayv2 as apigwv2
+from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_kms as kms
+from aws_cdk import aws_logs as logs
+from aws_cdk import aws_sns as sns
+from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from constructs import Construct
+
+from stacks.backend_code import load_deployment
+from stacks.backend_function import BackendFunction
+
+# Requests per second allowed across the whole API, and the burst above it.
+THROTTLE_RATE_LIMIT = 50
+THROTTLE_BURST_LIMIT = 100
+
+# One JSON line per request. No headers, query strings or bodies: those can carry secrets.
+ACCESS_LOG_FORMAT = {
+    "requestId": "$context.requestId",
+    "time": "$context.requestTime",
+    "sourceIp": "$context.identity.sourceIp",
+    "method": "$context.httpMethod",
+    "routeKey": "$context.routeKey",
+    "status": "$context.status",
+    "responseLength": "$context.responseLength",
+    "responseLatency": "$context.responseLatency",
+    "integrationError": "$context.integrationErrorMessage",
+}
+
+
+@jsii.implements(apigwv2.IAccessLogSettings)
+class _AccessLogs:
+    def __init__(self, log_group: logs.ILogGroup) -> None:
+        self._destination = apigwv2.LogGroupLogDestination(log_group)
+
+    @property
+    def destination(self) -> apigwv2.IAccessLogDestination:
+        return self._destination
+
+    @property
+    def format(self) -> apigateway.AccessLogFormat | None:
+        return apigateway.AccessLogFormat.custom(json.dumps(ACCESS_LOG_FORMAT))
 
 
 class BackendStack(Stack):
     """HTTP API, Python Lambdas and DynamoDB table that sit between stores and Pey.
 
-    Deliberately environment-agnostic (no account or region in code) so the
-    operator can deploy it into any AWS account with a single ``cdk deploy``.
+    Deliberately environment-agnostic (no account or region in code) so the operator can
+    deploy it into any AWS account with a single ``cdk deploy``.
+
+    ``retain_data`` keeps the table and the encryption key when the stack is deleted, and
+    protects the table from deletion. Turn it off only for throwaway deployments.
     """
 
-    def __init__(self, scope: Construct, construct_id: str, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        retain_data: bool = True,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(
             scope,
             construct_id,
             description="Cobro Inmediato for WooCommerce: payment backend",
             **kwargs,
+        )
+        deployment = load_deployment()
+        data_removal = RemovalPolicy.RETAIN if retain_data else RemovalPolicy.DESTROY
+
+        # --- Data ------------------------------------------------------------
+
+        def key(name: str) -> dynamodb.Attribute:
+            return dynamodb.Attribute(name=name, type=dynamodb.AttributeType.STRING)
+
+        self.table = dynamodb.TableV2(
+            self,
+            "Table",
+            partition_key=key(deployment.table.partition_key),
+            sort_key=key(deployment.table.sort_key),
+            billing=dynamodb.Billing.on_demand(),
+            time_to_live_attribute=deployment.table.ttl_attribute,
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True
+            ),
+            global_secondary_indexes=[
+                dynamodb.GlobalSecondaryIndexPropsV2(
+                    index_name=index.name,
+                    partition_key=key(index.partition_key),
+                    sort_key=key(index.sort_key),
+                    projection_type=dynamodb.ProjectionType.KEYS_ONLY,
+                )
+                for index in deployment.table.indexes
+            ],
+            deletion_protection=retain_data,
+            removal_policy=data_removal,
+        )
+
+        # Envelope-encrypts each store's Pey API key and webhook secret. Nothing is granted
+        # here: the functions that encrypt or decrypt are named when they are added.
+        self.credentials_key = kms.Key(
+            self,
+            "StoreCredentialsKey",
+            description="Cobro Inmediato: encrypts each store's Pey credentials",
+            enable_key_rotation=True,
+            pending_window=Duration.days(30),
+            removal_policy=data_removal,
+        )
+        self.credentials_key.add_alias(f"alias/{construct_id}/store-credentials")
+
+        # --- Operations ------------------------------------------------------
+
+        # Every alarm of this stack notifies this topic; the operator subscribes to it.
+        self.alarm_topic = sns.Topic(
+            self,
+            "AlarmTopic",
+            display_name="Cobro Inmediato alarms",
+            enforce_ssl=True,
+        )
+
+        # --- HTTP API --------------------------------------------------------
+
+        self.api = apigwv2.HttpApi(
+            self,
+            "Api",
+            api_name=construct_id,
+            description="Cobro Inmediato: stores and Pey webhooks talk to the backend here",
+            create_default_stage=False,
+        )
+        access_logs = logs.LogGroup(
+            self,
+            "ApiAccessLogs",
+            retention=logs.RetentionDays.ONE_MONTH,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        apigwv2.HttpStage(
+            self,
+            "DefaultStage",
+            http_api=self.api,
+            stage_name="$default",
+            auto_deploy=True,
+            throttle=apigwv2.ThrottleSettings(
+                rate_limit=THROTTLE_RATE_LIMIT, burst_limit=THROTTLE_BURST_LIMIT
+            ),
+            access_log_settings=_AccessLogs(access_logs),
+        )
+
+        self.functions = {
+            name: BackendFunction(self, name, module=module, alarm_topic=self.alarm_topic)
+            for name, module in deployment.functions.items()
+        }
+        integrations = {
+            name: HttpLambdaIntegration(f"{name}Integration", backend_function.function)
+            for name, backend_function in self.functions.items()
+        }
+        for route in deployment.routes:
+            self.api.add_routes(
+                path=route.path,
+                methods=[apigwv2.HttpMethod[route.method]],
+                integration=integrations[route.function],
+            )
+
+        # --- Outputs ---------------------------------------------------------
+
+        CfnOutput(
+            self,
+            "ApiUrl",
+            value=self.api.api_endpoint,
+            description="Backend URL to enter in the plugin settings",
+        )
+        CfnOutput(
+            self,
+            "TableName",
+            value=self.table.table_name,
+            description="DynamoDB table holding stores and charges",
+        )
+        CfnOutput(
+            self,
+            "AlarmTopicArn",
+            value=self.alarm_topic.topic_arn,
+            description="Subscribe to this SNS topic to be notified of alarms",
         )

@@ -39,8 +39,10 @@ jobs:
 
   infra:
     name: Infra (ruff, mypy, pytest, cdk synth)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # arm64 runner: cdk synth bundles the Lambda packages in an arm64 container, which an
+    # x86 runner could only run under emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,7 +96,7 @@ jobs:
           strict: true
 
   local-store:
-    name: Local store (make up, smoke test)
+    name: Local store and backend (make up, smoke test)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
