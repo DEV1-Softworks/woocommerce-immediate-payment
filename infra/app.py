@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""CDK entry point: ``cdk deploy --all`` deploys every stack defined here."""
+"""CDK entry point: ``cdk deploy --all`` deploys every stack defined here.
+
+Context (``-c name=value``):
+
+- ``retainData=false``: delete the table and the encryption key with the stack. Only for
+  throwaway deployments; by default both survive a ``cdk destroy``.
+"""
 
 import aws_cdk as cdk
 
@@ -9,5 +15,7 @@ from stacks.backend_stack import BackendStack
 TAGS = {"project": "cobro-inmediato"}
 
 app = cdk.App()
-BackendStack(app, "CobroInmediatoBackend", tags=TAGS)
+retain_data = str(app.node.try_get_context("retainData")).lower() != "false"
+
+BackendStack(app, "CobroInmediatoBackend", retain_data=retain_data, tags=TAGS)
 app.synth()
