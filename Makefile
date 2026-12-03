@@ -31,9 +31,9 @@ setup-plugin: ## Install the plugin's Composer dependencies
 
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp smoke
+.PHONY: up down reset wp restart-backend smoke
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
-	$(COMPOSE) up --detach --wait db wordpress mailpit
+	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
 
 down: ## Stop the local store and keep its data
@@ -45,7 +45,10 @@ reset: ## Stop the local store and delete its data; the next `make up` starts fr
 wp: ## Run WP-CLI in the local store, e.g. make wp CMD="plugin list"
 	$(COMPOSE) --progress quiet run --rm wpcli wp $(CMD)
 
-smoke: ## Check that the running local store is set up as expected
+restart-backend: ## Restart the local backend to pick up edited Python code
+	$(COMPOSE) restart backend
+
+smoke: ## Check that the running local store and backend are set up as expected
 	bash docker/smoke.sh
 
 # --- Lint and static analysis ------------------------------------------------
@@ -91,7 +94,7 @@ scan-secrets: ## Scan the whole git history for committed secrets (needs gitleak
 # --- Build -------------------------------------------------------------------
 
 .PHONY: synth plugin-dist clean
-synth: ## Synthesize the CloudFormation templates for every stack
+synth: ## Synthesize the CloudFormation templates for every stack (bundles Lambdas in Docker)
 	cd infra && npx cdk synth --quiet
 
 plugin-dist: ## Build the installable plugin into build/cobro-inmediato
