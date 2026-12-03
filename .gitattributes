@@ -1,0 +1,16 @@
+# Normalise line endings: the repo is developed on Windows, macOS and Linux,
+# and shell scripts, Makefiles and PHP must stay LF everywhere.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.zip  binary
+*.mo   binary
+*.woff2 binary
+
+# Lock files are generated; keep them out of diffs and language stats.
+uv.lock           linguist-generated=true
+composer.lock     linguist-generated=true
+package-lock.json linguist-generated=true

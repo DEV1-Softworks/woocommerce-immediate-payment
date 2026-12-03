@@ -1,0 +1,51 @@
+# --- Secrets and machine-local settings (never commit) ---
+.env
+.env.*
+!.env.example
+CLAUDE.local.md
+.claude/settings.local.json
+*.pem
+*.key
+
+# --- Python (backend/, infra/) ---
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# --- AWS CDK ---
+cdk.out/
+cdk.context.json
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+
+# --- PHP / WordPress plugin ---
+plugin/cobro-inmediato/vendor/
+plugin/cobro-inmediato/vendor-prefixed/
+.phpunit.result.cache
+.phpunit.cache/
+.phpcs-cache
+
+# --- Build output ---
+/build/
+*.zip
+
+# --- Test artefacts ---
+playwright-report/
+test-results/
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
