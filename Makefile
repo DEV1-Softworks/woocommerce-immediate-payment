@@ -1,0 +1,80 @@
+# Cobro Inmediato for WooCommerce: one entry point for every dev task.
+# Needs GNU Make, uv, Node.js 22+, PHP 8.2+ and Composer (gitleaks for scan-secrets).
+# Run `make help` for the list of targets.
+
+SHELL := bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+PLUGIN_SLUG := cobro-inmediato
+PLUGIN_DIR  := plugin/$(PLUGIN_SLUG)
+BUILD_DIR   := build
+
+.PHONY: help
+help: ## List the available targets
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-16s %s\n", $$1, $$2}'
+
+# --- Setup -------------------------------------------------------------------
+
+.PHONY: setup setup-backend setup-infra setup-plugin
+setup: setup-backend setup-infra setup-plugin ## Install every dependency from the lock files
+
+setup-backend: ## Install the backend's Python dependencies
+	cd backend && uv sync --locked
+
+setup-infra: ## Install the CDK app's Python dependencies and the pinned CDK CLI
+	cd infra && uv sync --locked && npm ci --no-audit --no-fund
+
+setup-plugin: ## Install the plugin's Composer dependencies
+	cd $(PLUGIN_DIR) && composer install --no-interaction --no-progress
+
+# --- Lint and static analysis ------------------------------------------------
+
+.PHONY: lint lint-backend lint-infra lint-plugin fmt
+lint: lint-backend lint-infra lint-plugin ## Run every linter and type checker
+
+lint-backend: ## Ruff and mypy --strict on the backend
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy
+
+lint-infra: ## Ruff and mypy --strict on the CDK app
+	cd infra && uv run ruff check . && uv run ruff format --check . && uv run mypy
+
+lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the plugin
+	cd $(PLUGIN_DIR) && composer validate --strict && composer lint && composer phpcs && composer phpstan
+
+fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
+	cd backend && uv run ruff check --fix . && uv run ruff format .
+	cd infra && uv run ruff check --fix . && uv run ruff format .
+	cd $(PLUGIN_DIR) && composer phpcbf
+
+# --- Tests -------------------------------------------------------------------
+
+.PHONY: test test-backend test-infra
+test: test-backend test-infra ## Run every unit test suite
+
+test-backend: ## Backend unit tests
+	cd backend && uv run pytest
+
+test-infra: ## CDK synthesis tests
+	cd infra && uv run pytest
+
+# --- Security ----------------------------------------------------------------
+
+.PHONY: scan-secrets
+scan-secrets: ## Scan the whole git history for committed secrets (needs gitleaks)
+	gitleaks git --redact --no-banner .
+
+# --- Build -------------------------------------------------------------------
+
+.PHONY: synth plugin-dist clean
+synth: ## Synthesize the CloudFormation templates for every stack
+	cd infra && npx cdk synth --quiet
+
+plugin-dist: ## Build the installable plugin into build/cobro-inmediato
+	rm -rf $(BUILD_DIR)/$(PLUGIN_SLUG)
+	mkdir -p $(BUILD_DIR)
+	tar -C plugin --exclude-from=$(PLUGIN_DIR)/.distignore -cf - $(PLUGIN_SLUG) | tar -C $(BUILD_DIR) -xf -
+
+clean: ## Remove build output and tool caches
+	rm -rf $(BUILD_DIR) infra/cdk.out
+	find . -type d \( -name .mypy_cache -o -name .ruff_cache -o -name .pytest_cache -o -name __pycache__ \) -not -path '*/node_modules/*' -not -path '*/.venv/*' -prune -exec rm -rf {} +
