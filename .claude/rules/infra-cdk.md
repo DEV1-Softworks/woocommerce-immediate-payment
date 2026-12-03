@@ -1,0 +1,24 @@
+---
+paths:
+  - "infra/**"
+---
+
+# Infrastructure (AWS CDK, Python)
+
+- CDK v2 in Python. Stacks live in `infra/stacks/`; `app.py` only wires them. `make synth` and
+  `make test-infra` must pass. The CDK CLI is pinned in `package.json`, Python dependencies in
+  `uv.lock`.
+- Stacks are environment-agnostic: no account id or region in code, and no context lookups
+  (`cdk.context.json` is gitignored), so Pey can deploy into any account with `cdk deploy`.
+- No secrets in CDK context, code, `cdk.json`, environment variables or stack outputs.
+  Generated secrets go to Secrets Manager; Pey credentials are never known to CDK at all.
+- Lambdas: Python 3.13, arm64, packaged with `PythonFunction` (aws-lambda-python-alpha). One
+  IAM role per function, granted only the actions and resources it uses. The KMS key policy is
+  scoped to the functions that encrypt or decrypt store credentials.
+- DynamoDB: one on-demand table, point-in-time recovery on, TTL on the `ttl` attribute.
+- HTTP API: throttling, payload limits and the Lambda authorizer on every store route.
+- Queues have a DLQ. Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
+- When `cdk synth` reports unconfigured feature flags, set them explicitly in `cdk.json`.
+- Test security-relevant properties with `aws_cdk.assertions` (encryption, IAM scope, PITR,
+  no public access), not just that the stack synthesizes.
+- Note every resource that costs money in the docs; the demo must stay up until 2027-01-31.

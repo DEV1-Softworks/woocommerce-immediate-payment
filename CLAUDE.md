@@ -1,0 +1,59 @@
+# Cobro Inmediato for WooCommerce
+
+WordPress plugin plus AWS backend for instant CoDi payments through the Pey API. It is an entry
+for the Pey WordPress Bounty (Hackatón México 2026) and the result is ceded to Pey, so build it
+as a product Pey can run from its own AWS account with one `cdk deploy`, never as a demo.
+
+## Hard constraints (bounty eligibility)
+
+- Everything deploys with AWS CDK (`infra/`, Python).
+- APIs are API Gateway + Lambda with the functions written in Python (`backend/`).
+- Data lives in DynamoDB.
+- The plugin (`plugin/cobro-inmediato/`, PHP) never calls Pey and never stores a Pey API key or
+  webhook secret. Every Pey call and every Pey webhook goes through the Python backend.
+- Product name "Cobro Inmediato for WooCommerce", slug and text domain `cobro-inmediato`. The
+  product, plugin and slug names must not contain "pey" or "CoDi"; descriptions may mention them.
+- License: GPL-2.0-or-later for the whole repo.
+
+## Layout
+
+- `backend/`: Python 3.13 Lambdas (uv, ruff, mypy --strict, pytest).
+- `infra/`: CDK app in Python. `docker/`: local dev and demo environment. `docs/`: documentation.
+- `plugin/cobro-inmediato/`: the WordPress plugin (PHP 8.2+, WooCommerce 9+).
+
+## Commands
+
+`make help` lists every target. Keep this list in sync when a feature adds one.
+
+- `make setup`: install all dependencies from the lock files.
+- `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin).
+- `make test`: pytest for backend and infra. `make synth`: `cdk synth`. `make fmt`: auto-format.
+- `make plugin-dist`: build the installable plugin into `build/`.
+- Per component: `make lint-backend`, `lint-infra`, `lint-plugin`, `test-backend`, `test-infra`.
+- One test: `cd backend && uv run pytest tests/test_x.py::test_name`.
+
+## Security rules (full list in `.claude/rules/security.md`)
+
+- The Pey API key and Pey webhook secret exist only in the connect request, KMS-encrypted in
+  DynamoDB, and in Lambda memory for one call. Never in WordPress, logs, errors or CDK outputs.
+- Never retry a POST to Pey. Idempotency is local, through DynamoDB conditional writes.
+- Never fulfil an order from a webhook payload alone: confirm with `GET /transaction/{id}`.
+- Verify the signature of every inbound request before parsing it, and dedup by `webhook-id`.
+- No secrets in git, CDK context or `cdk.json`. The repository is public.
+
+## Pey API
+
+Production only, no sandbox: see `.claude/rules/pey-api.md`. Where the docs are silent, model
+the behaviour defensively, mark the code `TODO(pey-docs)` and add it to `docs/known-gaps.md`.
+
+## Git workflow (strict)
+
+- `master` is production, `develop` is integration. Never create or use a branch named `main`.
+- Work on `feature/<short-name>` cut from the latest `develop`. One PR per feature, targeting
+  `develop`. No stacked PRs.
+- Conventional Commits, small and granular, no WIP commits.
+- The PR body lists: changes, tests, `TODO(pey-docs)` items, and what was left out.
+- Merge your own PR with a merge commit once CI is fully green, except these features, which
+  wait for the owner's review: `store-auth-and-onboarding`, `pey-webhooks-and-confirmation`,
+  `plugin-notify-receiver`, `key-storage-kms`.
+- Release: `release/x.y.z` into `master`, back-merge into `develop`, tag `vX.Y.Z`.

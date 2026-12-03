@@ -1,0 +1,27 @@
+# Security rules (non-negotiable)
+
+These apply to every change in every component.
+
+1. **Pey credentials.** The Pey API key and the Pey webhook secret exist only in the connect
+   request in transit, KMS-encrypted in DynamoDB (encryption context = `store_id`), and
+   decrypted in Lambda memory for a single call. They never reach WordPress (options,
+   transients, post or order meta, logs), nor logs, traces, metrics, error messages or CDK
+   outputs. Tests must assert that the key never appears in captured logs.
+2. **No POST retries to Pey.** Pey has no idempotency keys, so a retried POST can create a
+   second charge. Idempotency is local: DynamoDB conditional writes.
+3. **Confirm before fulfilling.** A webhook payload alone never marks a charge paid. Call
+   `GET /transaction/{id}` and check that the transaction belongs to the charge, that the
+   amount matches and that its status is `PAID`.
+4. **Verify, then parse.** Store → backend, Pey → backend and backend → plugin requests are all
+   signed with Standard Webhooks. Check the signature over the raw body before decoding it,
+   and dedup by `webhook-id` with a TTL.
+5. **Mask personal data.** Phone numbers and CLABEs are masked in logs and in the UI. Use the
+   Powertools logger's redaction instead of hand-rolled filtering.
+6. **WordPress.** Capability check and nonce on every admin action. Escape all output and
+   sanitize all input (WPCS). Public status endpoints require the order key. No Pey secret in
+   any option.
+7. **Least privilege.** One IAM role per Lambda with only the actions and resources it needs.
+   The KMS key policy names only the functions that encrypt or decrypt.
+8. **Supply chain and repo.** `.env*` is gitignored, gitleaks runs in CI, every GitHub Action
+   is pinned to a commit SHA, and dependencies are installed from lock files. The repository
+   is public: treat anything committed as published.

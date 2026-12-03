@@ -1,0 +1,32 @@
+---
+paths:
+  - "plugin/**"
+---
+
+# WordPress plugin
+
+- PHP 8.2+, WordPress 6.5+, WooCommerce 9+. Compatible with HPOS (`custom_order_tables`) and
+  the Cart and Checkout blocks (`cart_checkout_blocks`); declare both.
+- `make lint-plugin` must pass: syntax lint, PHPCS with the WordPress standard
+  (`phpcs.xml.dist`), PHPStan level 8 with WordPress and WooCommerce stubs. CI also runs
+  WordPress Plugin Check in strict mode on the output of `make plugin-dist`, so warnings fail.
+- Every PHP file starts with `declare( strict_types=1 );` and an `ABSPATH` guard.
+- Classes go in `src/` under the `CobroInmediato\` namespace, PSR-4 (file named after the
+  class). Globals are prefixed `cobro_inmediato_` / `COBRO_INMEDIATO_`.
+- Text domain `cobro-inmediato`. Every user-facing string is translatable; ship `es_MX` and
+  `en_US`.
+- Third-party Composer libraries are prefixed with Strauss into `vendor-prefixed/` so they
+  cannot clash with other plugins. Never load an unprefixed runtime dependency.
+- Orders are read and written through the WooCommerce CRUD API (`wc_get_order()`,
+  `$order->update_meta_data()`), never post meta, so HPOS keeps working.
+- The plugin talks only to the backend, server-side with `wp_remote_*`, signing each request
+  with `store_secret`. The browser never sees the backend URL or any secret; it polls the
+  plugin's own REST proxy, which requires the order key.
+- `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,
+  otherwise from options with autoload off. Never render them again after saving. The Pey API
+  key and Pey webhook secret pass through the connect request only and are never persisted.
+- Capability check (`manage_woocommerce`) and nonce on every admin action. Escape output
+  late, sanitize input early.
+- Development-only files must be listed in `.distignore`.
+- Keep the version in sync in three places: the plugin header, `COBRO_INMEDIATO_VERSION` and
+  `Stable tag` in `readme.txt`.
