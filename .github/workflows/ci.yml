@@ -93,6 +93,27 @@ jobs:
           # Warnings fail the build too: the plugin must pass Plugin Check clean.
           strict: true
 
+  local-store:
+    name: Local store (make up, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-docker
+      - name: Start the store from scratch
+        run: make up
+      - run: make smoke
+      - name: Run the bootstrap again (must change nothing)
+        run: make up
+      - run: make smoke
+      - name: Container logs
+        if: failure()
+        run: docker compose -f docker/compose.yml logs --no-color --tail 200
+      - run: make down
+        if: always()
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-24.04
