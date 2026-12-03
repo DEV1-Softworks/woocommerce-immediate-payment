@@ -33,6 +33,10 @@ sample products ($1, $50 and $500). The plugin directory is mounted into the con
 edits to the PHP files apply on the next page load. Every email the store sends is caught by
 Mailpit at http://localhost:8025.
 
+The same command starts a local copy of the backend at http://localhost:8787: the Lambda
+handlers behind a small HTTP adapter that feeds them API Gateway events, with DynamoDB Local
+for storage. After editing backend code, run `make restart-backend`.
+
 The first `make up` generates the administrator password and prints it once; save it then.
 Later runs change nothing and print no password.
 
@@ -55,7 +59,7 @@ Composer.
 make setup   # install every dependency from the lock files
 make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck
 make test    # pytest for the backend and the CDK app
-make synth   # cdk synth
+make synth   # cdk synth; builds the Lambda packages in Docker (arm64, emulated on x86)
 make help    # everything else
 ```
 

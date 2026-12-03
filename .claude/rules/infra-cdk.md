@@ -15,6 +15,13 @@ paths:
 - Lambdas: Python 3.13, arm64, packaged with `PythonFunction` (aws-lambda-python-alpha). One
   IAM role per function, granted only the actions and resources it uses. The KMS key policy is
   scoped to the functions that encrypt or decrypt store credentials.
+- Create functions through `BackendFunction` (`stacks/backend_function.py`): it sets the role
+  (own log group only), the log retention, the error alarm and the bundling. Functions and
+  routes come from `backend/src/cobro_inmediato/deployment.json`; grants are added by name in
+  `BackendStack`. Bump `BUNDLING_RECIPE` in `backend_code.py` when the bundling steps change.
+- `cdk synth` bundles in an arm64 Docker container (emulated on x86). Template tests skip
+  bundling through the context in `tests/test_backend_stack.py`; reuse it in new tests.
+- The table and the KMS key are retained on stack deletion unless `-c retainData=false`.
 - DynamoDB: one on-demand table, point-in-time recovery on, TTL on the `ttl` attribute.
 - HTTP API: throttling, payload limits and the Lambda authorizer on every store route.
 - Queues have a DLQ. Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
