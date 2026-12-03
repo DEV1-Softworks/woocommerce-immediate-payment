@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks that the store started by `make up` is the one we expect: WordPress in es_MX,
-# WooCommerce in MXN, the three sample products, the plugin active, pages served over HTTP
-# and outgoing mail landing in Mailpit. Run it with `make smoke`.
+# Checks that the environment started by `make up` is the one we expect: WordPress in es_MX,
+# WooCommerce in MXN, the three sample products, the plugin active, pages served over HTTP,
+# outgoing mail landing in Mailpit, and the local backend up with its table and reachable
+# from WordPress. Run it with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -78,6 +79,17 @@ check "WordPress accepts an outgoing email" \
   "$(wp eval "var_export( wp_mail( 'buyer@cobro-inmediato.test', '${subject}', 'Smoke test.' ) );")" "true"
 check_contains "the email arrives in Mailpit" \
   "$(curl -fsS "${mailpit_url}/api/v1/messages" || true)" "$subject"
+
+# --- Backend -----------------------------------------------------------------
+
+backend_url="http://$("${compose[@]}" port backend 8787)"
+check "backend health endpoint answers"   "$(curl -sS "${backend_url}/v1/health" || true)" '{"status":"ok"}'
+check "backend answers 404 for unknown routes, like API Gateway"   "$(curl -sS -o /dev/null -w '%{http_code}' "${backend_url}/v1/unknown")" "404"
+check "backend table exists in DynamoDB Local"   "$("${compose[@]}" exec -T backend python -c '
+import os, boto3
+table = boto3.client("dynamodb").describe_table(TableName=os.environ["TABLE_NAME"])["Table"]
+print(table["TableStatus"], len(table["GlobalSecondaryIndexes"]))')" "ACTIVE 1"
+check "WordPress can reach the backend"   "$("${compose[@]}" exec -T wordpress curl -sS http://backend:8787/v1/health || true)"   '{"status":"ok"}'
 
 echo
 if [ "$failures" -gt 0 ]; then

@@ -1,4 +1,5 @@
-# Local development and demo store: WordPress + WooCommerce with the plugin bind-mounted.
+# Local development and demo store: WordPress + WooCommerce with the plugin bind-mounted,
+# next to a local copy of the backend (the Lambda handlers behind an HTTP adapter).
 # Start it with `make up` (not `docker compose up`): the Makefile also runs the bootstrap job.
 # Settings can be overridden in docker/.env; see docker/.env.example.
 name: cobro-inmediato
@@ -95,6 +96,61 @@ services:
     ports:
       - "127.0.0.1:${COBRO_MAILPIT_PORT:-8025}:8025"
 
+  # The backend's table. Runs as root because the image's own user cannot write to a volume.
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    restart: unless-stopped
+    user: root
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - dynamodb:/data
+    healthcheck:
+      # Any HTTP answer means the server is up; an unsigned request gets a 400.
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # The same handlers that run in AWS Lambda, reached by WordPress at http://backend:8787.
+  # After editing backend code: docker compose -f docker/compose.yml restart backend
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${COBRO_BACKEND_PORT:-8787}:8787"
+    environment:
+      TABLE_NAME: cobro-inmediato-local
+      # DynamoDB Local accepts any credentials; these keep boto3 away from real ones.
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      POWERTOOLS_SERVICE_NAME: local
+      # "fake" answers Pey calls from an in-process fake, so no real money moves.
+      PEY_MODE: ${COBRO_PEY_MODE:-fake}
+    volumes:
+      - ../backend/src:/app/src:ro
+      - ../backend/local_adapter:/app/local_adapter:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://localhost:8787/v1/health", timeout=3)
+      # Probed often while starting, rarely afterwards, to keep the request log readable.
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
 volumes:
   db:
   wordpress:
+  dynamodb:
