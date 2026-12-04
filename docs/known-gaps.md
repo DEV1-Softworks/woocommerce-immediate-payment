@@ -41,10 +41,10 @@ question below lets us replace the assumption with the documented behaviour.
    id before it can hand over the secret. *Design:* the onboarding code carries the id.
    The operator's CLI allocates the `store_id` and prints the code as `<store_id>.<secret>`
    (only a hash of it is stored). The plugin works out the webhook URL from the backend URL
-   and the code, with no call to the backend, and shows it; the administrator saves it in the Pey portal,
-   copies the secret Pey then reveals, and the plugin sends the code, the API key and the
-   webhook secret in a single connect request. Both credentials still travel once, in that
-   request, and a store is never half connected. Two consequences:
+   and the code, with no call to the backend, and shows it. The administrator saves it in
+   the Pey portal and copies the secret Pey then reveals, and the plugin sends the code, the
+   API key and the webhook secret in a single connect request. Both credentials still travel
+   once, in that request, and a store is never half connected. Two consequences:
    - A webhook secret typed wrongly cannot be detected at connect time: Pey offers nothing
      to check it against. It shows up as failed signatures on the first webhooks. The
      backend records that on the store, the plugin warns the administrator, and payments
