@@ -107,6 +107,19 @@ pey-spec-diff: ## Compare Pey's published OpenAPI document with the snapshot the
 scan-secrets: ## Scan the whole git history for committed secrets (needs gitleaks)
 	gitleaks git --redact --no-banner .
 
+# --- Translations ------------------------------------------------------------
+
+# WP-CLI's i18n commands, from the image the local store's WP-CLI uses. They need no WordPress.
+WP_I18N := docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$(CURDIR)/$(PLUGIN_DIR):/app" -w /app --entrypoint wp wordpress:cli-3.0-php8.3 i18n
+POT     := languages/$(PLUGIN_SLUG).pot
+
+.PHONY: i18n
+i18n: ## Update the plugin's translation template and .po files from the code, and compile them
+	$(WP_I18N) make-pot . $(POT) --domain=$(PLUGIN_SLUG) --exclude=tests,vendor,assets/lib --no-location \
+		--headers='{"Report-Msgid-Bugs-To":"https://github.com/DEV1-Softworks/woocommerce-immediate-payment/issues","Last-Translator":"","Language-Team":""}'
+	$(WP_I18N) update-po $(POT)
+	$(WP_I18N) make-mo languages
+
 # --- Build -------------------------------------------------------------------
 
 .PHONY: synth plugin-dist clean
