@@ -76,7 +76,7 @@ fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 
 # --- Tests -------------------------------------------------------------------
 
-.PHONY: test test-backend test-infra
+.PHONY: test test-backend test-infra pey-spec-diff
 test: test-backend test-infra ## Run every unit test suite
 
 test-backend: ## Backend unit tests
@@ -84,6 +84,12 @@ test-backend: ## Backend unit tests
 
 test-infra: ## CDK synthesis tests
 	cd infra && uv run pytest
+
+PEY_SPEC_URL      := https://docs.pey.mx/openapi.json
+PEY_SPEC_SNAPSHOT := backend/tests/contract/pey-openapi.json
+
+pey-spec-diff: ## Compare Pey's published OpenAPI document with the snapshot the contract tests use
+	@curl -fsSL --max-time 60 $(PEY_SPEC_URL) | diff -u $(PEY_SPEC_SNAPSHOT) - && echo "The snapshot matches $(PEY_SPEC_URL)."
 
 # --- Security ----------------------------------------------------------------
 
