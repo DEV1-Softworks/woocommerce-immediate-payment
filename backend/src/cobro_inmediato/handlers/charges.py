@@ -415,7 +415,11 @@ def _view(charge: Charge, now: datetime) -> dict[str, Any]:
     current = charge.current_instrument
     if current is not None:
         view["method"] = current.method
-        if charge.status == STATUS_PENDING and current.is_live(now):
+        until = current.expires_at
+        if charge.status == STATUS_PENDING and until is not None and current.is_live(now):
+            # After a switch the charge lives as long as its last instrument, so the one on
+            # screen can run out first. This is the time a countdown should show.
+            view["payable_until"] = until.isoformat(timespec="seconds")
             if current.method == METHOD_QR:
                 view["qr_string"] = current.qr_string
             elif current.method == METHOD_LINK:

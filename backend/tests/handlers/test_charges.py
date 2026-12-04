@@ -148,6 +148,7 @@ def test_a_qr_charge_is_created(
         "amount": "150.00",
         "expires_at": (clock.now + INSTRUMENT_LIFETIME).isoformat(timespec="seconds"),
         "method": "qr",
+        "payable_until": (clock.now + INSTRUMENT_LIFETIME).isoformat(timespec="seconds"),
         "qr_string": charge["qr_string"],
     }
     assert charge["qr_string"]
@@ -571,8 +572,10 @@ def test_what_can_be_paid_with_is_shown_only_while_it_can(
     # Still pending until the sweeper has asked Pey; but there is nothing left to scan.
     assert (late["status"], late["method"]) == ("pending", "qr")
     assert "qr_string" not in late
+    assert "payable_until" not in late
     assert (paid["status"], paid["method"]) == ("paid", "qr")
     assert "qr_string" not in paid
+    assert "payable_until" not in paid
 
 
 # --- Switching method -----------------------------------------------------------------
@@ -611,6 +614,22 @@ def test_switching_back_reuses_what_the_buyer_already_has(
     assert (again.status, again.json["method"]) == (200, "push")
     # Two instruments exist at Pey, however often the buyer goes back and forth.
     assert posts(pey) == ["POST /codi/qr", "POST /codi/pn"]
+
+
+def test_a_reused_instrument_says_when_it_runs_out_which_can_be_before_the_charge_does(
+    backend: Backend, store: ConnectedStore, clock: Clock
+) -> None:
+    created = create(backend, store).json
+    clock.advance(timedelta(minutes=2))
+    pushed = switch(backend, store, created["charge_id"], METHOD_PUSH).json
+
+    back = switch(backend, store, created["charge_id"], METHOD_QR).json
+
+    # The charge stays open as long as the push can be accepted; the QR on screen does not.
+    assert back["qr_string"] == created["qr_string"]
+    assert back["payable_until"] == created["expires_at"]
+    assert back["expires_at"] == pushed["expires_at"] == pushed["payable_until"]
+    assert back["payable_until"] < back["expires_at"]
 
 
 def test_a_qr_about_to_expire_is_replaced_by_a_new_one(
