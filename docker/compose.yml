@@ -20,6 +20,7 @@ x-wordpress-env: &wordpress-env
     define( 'WP_DEBUG_LOG', true );
     define( 'WP_DEBUG_DISPLAY', false );
     define( 'AUTOMATIC_UPDATER_DISABLED', true );
+    define( 'DISABLE_WP_CRON', true );
 
 services:
   db:
@@ -88,6 +89,38 @@ services:
       - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./wordpress/bootstrap.sh:/usr/local/bin/cobro-bootstrap:ro
     command: ["bash", "/usr/local/bin/cobro-bootstrap"]
+
+  # WordPress's scheduler. WP-Cron starts itself with a request to the site's own address,
+  # which a container cannot reach (localhost:8080 is the host's port), so it is turned off
+  # above and the due events are run from here once a minute, the way a production site runs
+  # them from cron. The plugin's check of unpaid orders depends on it.
+  cron:
+    image: wordpress:cli-3.0-php8.3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wordpress:/var/www/html
+      - ../plugin/cobro-inmediato:/var/www/html/wp-content/plugins/cobro-inmediato
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if wp core is-installed 2>/dev/null; then
+            wp cron event run --due-now --quiet || true
+          fi
+          sleep 60
+        done
 
   # Catches every email the store sends. Web UI on http://localhost:8025.
   mailpit:
