@@ -13,3 +13,4 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
 delete_option( 'cobro_inmediato_connection' );
 delete_option( 'woocommerce_cobro_inmediato_settings' );
+wp_clear_scheduled_hook( 'cobro_inmediato_reconcile' );

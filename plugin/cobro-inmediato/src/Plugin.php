@@ -29,6 +29,15 @@ final class Plugin {
 		add_filter( 'woocommerce_payment_gateways', array( self::class, 'add_gateway' ) );
 		add_action( 'woocommerce_blocks_payment_method_type_registration', array( self::class, 'add_blocks_method' ) );
 		add_action( 'rest_api_init', array( Rest\ChargeRoutes::class, 'register' ) );
+		add_action( 'rest_api_init', array( Rest\NotifyRoute::class, 'register' ) );
+		add_action( 'template_redirect', array( PaymentPage::class, 'after_return' ) );
+
+		// phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- The interval is five minutes (Reconciler::add_interval()): a payment whose notification was lost should not wait longer.
+		add_filter( 'cron_schedules', array( Reconciler::class, 'add_interval' ) );
+		add_action( 'init', array( Reconciler::class, 'schedule' ) );
+		add_action( Reconciler::HOOK, array( Reconciler::class, 'run' ) );
+		add_filter( 'woocommerce_cancel_unpaid_order', array( Reconciler::class, 'spare_from_stock_timer' ), 20, 2 );
+		register_deactivation_hook( COBRO_INMEDIATO_PLUGIN_FILE, array( Reconciler::class, 'unschedule' ) );
 		add_action( 'wp_enqueue_scripts', array( PaymentPage::class, 'register_assets' ) );
 		add_action( 'woocommerce_receipt_' . self::GATEWAY_ID, array( PaymentPage::class, 'render' ) );
 

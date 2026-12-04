@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace CobroInmediato;
 
+use CobroInmediato\Backend\BackendException;
 use CobroInmediato\Rest\ChargeRoutes;
 
 defined( 'ABSPATH' ) || exit;
@@ -24,11 +25,14 @@ defined( 'ABSPATH' ) || exit;
  */
 final class PaymentPage {
 
-	private const HANDLE        = 'cobro-inmediato-payment-page';
-	private const QR_HANDLE     = 'cobro-inmediato-qrcode';
-	private const QR_VERSION    = '2.0.4';
-	private const POLL_SECONDS  = 3;
-	private const ASSETS_FOLDER = 'assets/';
+	private const HANDLE       = 'cobro-inmediato-payment-page';
+	private const QR_HANDLE    = 'cobro-inmediato-qrcode';
+	private const QR_VERSION   = '2.0.4';
+	private const POLL_SECONDS = 3;
+
+	/** Seconds the order-received page may wait for the backend before it is shown anyway. */
+	private const RETURN_TIMEOUT = 4;
+	private const ASSETS_FOLDER  = 'assets/';
 
 	/**
 	 * Registers the scripts and the style. Hooked to `wp_enqueue_scripts`.
@@ -93,6 +97,41 @@ final class PaymentPage {
 			esc_html__( 'Paying with CoDi needs JavaScript. Turn it on in your browser and reload this page.', 'cobro-inmediato' )
 		);
 		echo '</section>';
+	}
+
+	/**
+	 * Checks the order's charge when the buyer lands on the order-received page while the
+	 * order still awaits payment, as after paying through a payment link. Hooked to
+	 * `template_redirect`, so the page that follows already shows what was found.
+	 *
+	 * Nothing is shown if it fails: the notification or the next scheduled check follows.
+	 */
+	public static function after_return(): void {
+		if ( ! function_exists( 'is_order_received_page' ) || ! is_order_received_page() ) {
+			return;
+		}
+		$order = wc_get_order( absint( get_query_var( 'order-received' ) ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The order key is the credential, as on WooCommerce's own page.
+		$key = isset( $_GET['key'] ) ? sanitize_text_field( wp_unslash( $_GET['key'] ) ) : '';
+		if (
+			! $order instanceof \WC_Order
+			|| Plugin::GATEWAY_ID !== $order->get_payment_method()
+			|| ! $order->needs_payment()
+			|| '' === $key
+			|| ! hash_equals( $order->get_order_key(), $key )
+		) {
+			return;
+		}
+		$connection = Connection::current();
+		if ( null === $connection ) {
+			return;
+		}
+		try {
+			( new OrderCharges( $connection->client() ) )->current( $order, self::RETURN_TIMEOUT );
+		} catch ( BackendException ) {
+			// The buyer still gets their page. The order moves when the backend can be asked.
+			return;
+		}
 	}
 
 	/**
