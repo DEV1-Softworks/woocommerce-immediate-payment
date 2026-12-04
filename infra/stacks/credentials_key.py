@@ -3,8 +3,11 @@
 from collections.abc import Iterable, Sequence
 
 from aws_cdk import Duration, RemovalPolicy
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
+from aws_cdk import aws_sns as sns
 from constructs import Construct
 
 from stacks.backend_function import BackendFunction
@@ -39,7 +42,7 @@ ADMIN_ACTIONS = [
 
 
 class CredentialsKey(Construct):
-    """A symmetric key that only the functions named with ``allow`` can encrypt or decrypt with.
+    """A symmetric key that only the principals named in its policy can encrypt or decrypt with.
 
     The key policy is the whole story, on purpose:
 
@@ -52,8 +55,16 @@ class CredentialsKey(Construct):
       ``purpose`` out of the allowed ones, and nothing else. A function that may decrypt
       webhook secrets cannot decrypt API keys, even with the ciphertext in hand.
 
+    One more principal is named: the break-glass role, for a person who has to read a
+    credential by hand during an incident. It can decrypt and nothing else, it has to be
+    assumed on purpose, and assuming or using it notifies the alarm topic.
+
     Whoever can change this policy, a named function's code or its role can still reach the
     credentials. Those are administrative actions, recorded in CloudTrail.
+
+    ``break_glass_principals`` are the ARNs of the IAM users or roles that may assume the
+    break-glass role. Without them, IAM decides: any principal of the account whose own
+    policy allows ``sts:AssumeRole`` on it, which includes the account's administrators.
     """
 
     def __init__(
@@ -64,10 +75,15 @@ class CredentialsKey(Construct):
         purposes: Sequence[str],
         alias: str,
         removal_policy: RemovalPolicy,
+        alarm_topic: sns.ITopic,
+        break_glass_principals: Sequence[str] = (),
     ) -> None:
         super().__init__(scope, construct_id)
         self._purposes = frozenset(purposes)
         self._allowed: set[str] = set()
+        for arn in break_glass_principals:
+            if not arn.startswith("arn:") or ":iam::" not in arn:
+                raise ValueError(f"'{arn}' is not the ARN of an IAM user or role")
 
         self.key = kms.Key(
             self,
@@ -89,6 +105,83 @@ class CredentialsKey(Construct):
             ),
         )
         self.key.add_alias(alias)
+
+        self.break_glass_role = iam.Role(
+            self,
+            "BreakGlassRole",
+            description=(
+                "Cobro Inmediato: decrypts a store's Pey credentials by hand, in an incident. "
+                "Every use notifies the alarm topic."
+            ),
+            assumed_by=(
+                iam.CompositePrincipal(*(iam.ArnPrincipal(arn) for arn in break_glass_principals))
+                if break_glass_principals
+                else iam.AccountRootPrincipal()
+            ),
+            # The shortest session IAM allows.
+            max_session_duration=Duration.hours(1),
+        )
+        self.key.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="BreakGlassDecrypts",
+                principals=[self.break_glass_role],
+                actions=["kms:Decrypt"],
+                resources=["*"],
+                conditions=_backend_context(sorted(self._purposes)),
+            )
+        )
+        self._notify_of_break_glass(alarm_topic)
+
+    def _notify_of_break_glass(self, alarm_topic: sns.ITopic) -> None:
+        """Tell the alarm topic when the break-glass role is assumed or decrypts.
+
+        Both events come from CloudTrail, so the account needs a trail that records
+        management events. Two events are watched because either can be missing: a trail
+        may leave KMS events out, and a role assumed through the global STS endpoint is
+        recorded in us-east-1, not in this stack's region.
+        """
+        role_arn = self.break_glass_role.role_arn
+        rule = events.Rule(
+            self,
+            "BreakGlassUsed",
+            description="Cobro Inmediato: the break-glass role for store credentials was used",
+            event_pattern=events.EventPattern(
+                source=["aws.sts", "aws.kms"],
+                detail_type=["AWS API Call via CloudTrail"],
+                detail={
+                    "$or": [
+                        {
+                            "eventSource": ["sts.amazonaws.com"],
+                            "eventName": ["AssumeRole"],
+                            "requestParameters": {"roleArn": [role_arn]},
+                        },
+                        {
+                            "eventSource": ["kms.amazonaws.com"],
+                            "eventName": ["Decrypt"],
+                            "userIdentity": {
+                                "sessionContext": {"sessionIssuer": {"arn": [role_arn]}}
+                            },
+                        },
+                    ]
+                },
+            ),
+        )
+
+        def field(path: str) -> str:
+            return events.EventField.from_path(f"$.detail.{path}")
+
+        rule.add_target(
+            targets.SnsTopic(
+                alarm_topic,
+                message=events.RuleTargetInput.from_text(
+                    "The break-glass role for store credentials was used: "
+                    f"{field('eventName')} by {field('userIdentity.arn')} "
+                    f"from {field('sourceIPAddress')} at {field('eventTime')}. "
+                    "If nobody did this on purpose, treat the Pey credentials of every store "
+                    "as exposed."
+                ),
+            )
+        )
 
     def allow(
         self,
@@ -123,16 +216,24 @@ class CredentialsKey(Construct):
                     principals=[function.role],
                     actions=[f"kms:{operation}"],
                     resources=["*"],
-                    conditions={
-                        "StringEquals": {f"kms:EncryptionContext:{CONTEXT_PURPOSE}": purposes},
-                        "Null": {f"kms:EncryptionContext:{CONTEXT_STORE}": "false"},
-                        "ForAllValues:StringEquals": {
-                            "kms:EncryptionContextKeys": [CONTEXT_PURPOSE, CONTEXT_STORE]
-                        },
-                    },
+                    conditions=_backend_context(purposes),
                 )
             )
         function.function.add_environment(KEY_ID_VARIABLE, self.key.key_arn)
+
+
+def _backend_context(purposes: list[str]) -> dict[str, dict[str, object]]:
+    """Conditions that hold only for the encryption context the backend sends.
+
+    One of the given purposes, for some store, and no other pair.
+    """
+    return {
+        "StringEquals": {f"kms:EncryptionContext:{CONTEXT_PURPOSE}": purposes},
+        "Null": {f"kms:EncryptionContext:{CONTEXT_STORE}": "false"},
+        "ForAllValues:StringEquals": {
+            "kms:EncryptionContextKeys": [CONTEXT_PURPOSE, CONTEXT_STORE]
+        },
+    }
 
 
 def _alphanumeric(name: str) -> str:

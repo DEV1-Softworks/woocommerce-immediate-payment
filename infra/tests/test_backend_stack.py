@@ -107,15 +107,18 @@ def test_credentials_key_rotates(template: Template) -> None:
     )
 
 
-def test_nobody_can_use_the_credentials_key_yet(template: Template) -> None:
-    """Until a function is named, the key policy holds the administrative statement alone.
+def test_no_function_can_use_the_credentials_key_yet(template: Template) -> None:
+    """Until a function is named, the key policy holds its two fixed statements alone.
 
-    ``test_credentials_key.py`` covers what naming a function adds.
+    ``test_credentials_key.py`` covers them and what naming a function adds.
     """
     keys = template.find_resources("AWS::KMS::Key")
     statements = next(iter(keys.values()))["Properties"]["KeyPolicy"]["Statement"]
 
-    assert [statement["Sid"] for statement in statements] == ["AccountAdministersTheKey"]
+    assert [statement["Sid"] for statement in statements] == [
+        "AccountAdministersTheKey",
+        "BreakGlassDecrypts",
+    ]
     assert sorted(statements[0]["Action"]) == sorted(ADMIN_ACTIONS)
     for policy in template.find_resources("AWS::IAM::Policy").values():
         for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
@@ -123,6 +126,41 @@ def test_nobody_can_use_the_credentials_key_yet(template: Template) -> None:
             actions = [actions] if isinstance(actions, str) else actions
 
             assert not any(action.startswith("kms:") for action in actions)
+
+
+def test_break_glass_role_reads_store_items_and_nothing_else(
+    stack: BackendStack, template: Template
+) -> None:
+    policies = {
+        logical_id: policy
+        for logical_id, policy in template.find_resources("AWS::IAM::Policy").items()
+        if "BreakGlass" in logical_id
+    }
+
+    assert len(policies) == 1
+    statements = next(iter(policies.values()))["Properties"]["PolicyDocument"]["Statement"]
+    assert statements == [
+        {
+            "Sid": "ReadStoreItems",
+            "Effect": "Allow",
+            "Action": "dynamodb:GetItem",
+            "Resource": stack.resolve(stack.table.table_arn),
+            "Condition": {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["STORE#*"]}},
+        }
+    ]
+
+
+def test_break_glass_principals_reach_the_trust_policy() -> None:
+    operator = "arn:aws:iam::111122223333:role/on-call"
+    template = Template.from_stack(_stack(break_glass_principals=[operator]))
+
+    roles = {
+        logical_id: role
+        for logical_id, role in template.find_resources("AWS::IAM::Role").items()
+        if "BreakGlass" in logical_id
+    }
+    trust = next(iter(roles.values()))["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+    assert [statement["Principal"] for statement in trust] == [{"AWS": operator}]
 
 
 def test_credentials_key_alias_carries_the_stack_name(template: Template) -> None:
@@ -207,7 +245,11 @@ def test_function_roles_can_only_write_their_own_logs(template: Template) -> Non
     for role in template.find_resources("AWS::IAM::Role").values():
         assert "ManagedPolicyArns" not in role["Properties"]
 
-    policies = template.find_resources("AWS::IAM::Policy")
+    policies = {
+        logical_id: policy
+        for logical_id, policy in template.find_resources("AWS::IAM::Policy").items()
+        if "BreakGlass" not in logical_id
+    }
     assert len(policies) == len(load_deployment().functions)
     for policy in policies.values():
         for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
@@ -244,4 +286,4 @@ def test_every_function_has_an_error_alarm_wired_to_the_topic(template: Template
 def test_outputs_expose_what_the_operator_needs(template: Template) -> None:
     outputs = template.to_json()["Outputs"]
 
-    assert {"ApiUrl", "TableName", "AlarmTopicArn"} <= set(outputs)
+    assert {"ApiUrl", "TableName", "AlarmTopicArn", "BreakGlassRoleArn"} <= set(outputs)

@@ -1,6 +1,7 @@
 """The multi-tenant payment backend."""
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 import jsii
@@ -8,6 +9,7 @@ from aws_cdk import CfnOutput, RemovalPolicy, Stack
 from aws_cdk import aws_apigateway as apigateway
 from aws_cdk import aws_apigatewayv2 as apigwv2
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
@@ -57,6 +59,9 @@ class BackendStack(Stack):
 
     ``retain_data`` keeps the table and the encryption key when the stack is deleted, and
     protects the table from deletion. Turn it off only for throwaway deployments.
+
+    ``break_glass_principals`` are the ARNs of the IAM users or roles that may assume the
+    role that decrypts store credentials by hand. By default IAM decides.
     """
 
     def __init__(
@@ -65,6 +70,7 @@ class BackendStack(Stack):
         construct_id: str,
         *,
         retain_data: bool = True,
+        break_glass_principals: Sequence[str] = (),
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -104,16 +110,6 @@ class BackendStack(Stack):
             removal_policy=data_removal,
         )
 
-        # Encrypts each store's Pey API key and webhook secret. Nobody can use it until a
-        # function is named with `self.credentials_key.allow(...)`, next to its other grants.
-        self.credentials_key = CredentialsKey(
-            self,
-            "StoreCredentialsKey",
-            purposes=deployment.credential_purposes,
-            alias=f"alias/{construct_id}/store-credentials",
-            removal_policy=data_removal,
-        )
-
         # --- Operations ------------------------------------------------------
 
         # Every alarm of this stack notifies this topic; the operator subscribes to it.
@@ -122,6 +118,30 @@ class BackendStack(Stack):
             "AlarmTopic",
             display_name="Cobro Inmediato alarms",
             enforce_ssl=True,
+        )
+
+        # --- Credentials ----------------------------------------------------
+
+        # Encrypts each store's Pey API key and webhook secret. No function can use it until
+        # it is named with `self.credentials_key.allow(...)`, next to its other grants.
+        self.credentials_key = CredentialsKey(
+            self,
+            "StoreCredentialsKey",
+            purposes=deployment.credential_purposes,
+            alias=f"alias/{construct_id}/store-credentials",
+            removal_policy=data_removal,
+            alarm_topic=self.alarm_topic,
+            break_glass_principals=break_glass_principals,
+        )
+        # A person who breaks glass needs the ciphertext too: the items of the stores, which
+        # hold nothing readable without the key.
+        self.credentials_key.break_glass_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="ReadStoreItems",
+                actions=["dynamodb:GetItem"],
+                resources=[self.table.table_arn],
+                conditions={"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["STORE#*"]}},
+            )
         )
 
         # --- HTTP API --------------------------------------------------------
@@ -179,6 +199,12 @@ class BackendStack(Stack):
             "TableName",
             value=self.table.table_name,
             description="DynamoDB table holding stores and charges",
+        )
+        CfnOutput(
+            self,
+            "BreakGlassRoleArn",
+            value=self.credentials_key.break_glass_role.role_arn,
+            description="Role to assume to decrypt a store credential by hand (it notifies)",
         )
         CfnOutput(
             self,
