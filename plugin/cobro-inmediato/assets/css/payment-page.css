@@ -1,0 +1,158 @@
+/**
+ * The payment page of an order (assets/js/payment-page.js).
+ *
+ * Fonts and colours come from the theme. The page only sets what it needs to stay
+ * readable on any of them: spacing, the method switcher and a white card for the QR code.
+ */
+
+.cobro-inmediato-payment {
+	margin: 1.5em 0;
+	max-width: 32em;
+}
+
+.cobro-inmediato-payment__total {
+	font-size: 1.15em;
+	margin: 0 0 1em;
+}
+
+.cobro-inmediato-payment__label {
+	font-weight: 600;
+	margin: 0 0 0.5em;
+}
+
+.cobro-inmediato-payment__methods {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5em;
+	margin: 0 0 1em;
+}
+
+.cobro-inmediato-payment__method {
+	background: transparent;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	color: inherit;
+	cursor: pointer;
+	flex: 1 1 8em;
+	font: inherit;
+	line-height: 1.3;
+	min-height: 44px;
+	opacity: 0.75;
+	padding: 0.5em 0.75em;
+}
+
+.cobro-inmediato-payment__method:hover,
+.cobro-inmediato-payment__method:focus-visible {
+	opacity: 1;
+}
+
+.cobro-inmediato-payment__method[aria-pressed="true"] {
+	box-shadow: inset 0 0 0 1px currentColor;
+	font-weight: 600;
+	opacity: 1;
+}
+
+.cobro-inmediato-payment__method:disabled {
+	cursor: progress;
+	opacity: 0.5;
+}
+
+.cobro-inmediato-payment__panel {
+	border: 1px solid rgba(128, 128, 128, 0.4);
+	border-radius: 6px;
+	padding: 1em 1.25em;
+}
+
+.cobro-inmediato-payment__panel > :first-child {
+	margin-top: 0;
+}
+
+.cobro-inmediato-payment__panel > :last-child {
+	margin-bottom: 0;
+}
+
+.cobro-inmediato-payment__panel h3 {
+	font-size: 1.1em;
+	margin: 0 0 0.75em;
+}
+
+/* The code is always black on white, with room around it, whatever the theme does. */
+.cobro-inmediato-payment__qr {
+	background: #fff;
+	border-radius: 4px;
+	display: block;
+	height: auto;
+	margin: 0 auto 1em;
+	max-width: 100%;
+	width: 17em;
+}
+
+.cobro-inmediato-payment__steps {
+	margin: 0 0 0.75em 1.25em;
+	padding: 0;
+}
+
+.cobro-inmediato-payment__help {
+	font-size: 0.9em;
+	margin: 0.75em 0;
+	opacity: 0.85;
+}
+
+.cobro-inmediato-payment__phone label {
+	display: block;
+	font-weight: 600;
+	margin: 0 0 0.25em;
+}
+
+.cobro-inmediato-payment__phone input {
+	box-sizing: border-box;
+	display: block;
+	font: inherit;
+	margin: 0 0 0.75em;
+	max-width: 14em;
+	min-height: 44px;
+	padding: 0.4em 0.6em;
+	width: 100%;
+}
+
+.cobro-inmediato-payment__send {
+	display: inline-block;
+	min-height: 44px;
+}
+
+.cobro-inmediato-payment__link-button {
+	background: none;
+	border: 0;
+	color: inherit;
+	cursor: pointer;
+	font: inherit;
+	padding: 0;
+	text-decoration: underline;
+}
+
+.cobro-inmediato-payment__status {
+	margin: 0 0 0.75em;
+}
+
+.cobro-inmediato-payment__error {
+	border-left: 4px solid #b32d2e;
+	margin: 1em 0 0;
+	padding: 0.25em 0 0.25em 0.75em;
+}
+
+.cobro-inmediato-payment__clock {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	margin: 1em 0 0;
+}
+
+.cobro-inmediato-payment__panel--paid {
+	border-color: #007a3d;
+	border-width: 2px;
+}
+
+.cobro-inmediato-payment__panel--expired,
+.cobro-inmediato-payment__panel--amount_mismatch {
+	border-color: #b32d2e;
+	border-width: 2px;
+}

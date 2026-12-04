@@ -28,6 +28,9 @@ final class Plugin {
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_compatibility' ) );
 		add_filter( 'woocommerce_payment_gateways', array( self::class, 'add_gateway' ) );
 		add_action( 'woocommerce_blocks_payment_method_type_registration', array( self::class, 'add_blocks_method' ) );
+		add_action( 'rest_api_init', array( Rest\ChargeRoutes::class, 'register' ) );
+		add_action( 'wp_enqueue_scripts', array( PaymentPage::class, 'register_assets' ) );
+		add_action( 'woocommerce_receipt_' . self::GATEWAY_ID, array( PaymentPage::class, 'render' ) );
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'cobro-inmediato', Cli\Command::class );
