@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks that the environment started by `make up` is the one we expect: WordPress in es_MX,
 # WooCommerce in MXN, the three sample products, the plugin active, pages served over HTTP,
-# outgoing mail landing in Mailpit, and the local backend up with its table and its KMS key,
-# reachable from WordPress, and able to connect a store, tell its requests from forged ones
-# and create a charge once however often it is asked. Run it with `make smoke`.
+# outgoing mail landing in Mailpit, and the local backend up with its table, its KMS key and
+# its queues, reachable from WordPress, and able to connect a store, tell its requests from
+# forged ones, create a charge once however often it is asked, and take a webhook of Pey's
+# once, refuse a forged one and work off what it queued. Run it with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -90,6 +91,12 @@ check "backend table exists in DynamoDB Local"   "$("${compose[@]}" exec -T back
 import os, boto3
 table = boto3.client("dynamodb").describe_table(TableName=os.environ["TABLE_NAME"])["Table"]
 print(table["TableStatus"], len(table["GlobalSecondaryIndexes"]))')" "ACTIVE 1"
+check "backend queues exist in the local SQS, each with its dead-letter queue" "$("${compose[@]}" exec -T backend python -c '
+import os, boto3
+prefix = os.environ["QUEUE_PREFIX"]
+urls = boto3.client("sqs").list_queues(QueueNamePrefix=prefix)["QueueUrls"]
+print(*sorted(url.rsplit("/", 1)[-1].removeprefix(prefix + "-") for url in urls))' || true)" \
+  "confirmations confirmations-dead notifications notifications-dead"
 # A throwaway value goes through the vault the handlers use: it must come back, sit in the
 # table as ciphertext only, and refuse to decrypt for another store.
 check "backend encrypts store credentials with the local KMS" "$("${compose[@]}" exec -T backend python -c '
@@ -120,10 +127,10 @@ finally:
 # A throwaway store, from the operator's CLI to a signed request and back out of the table.
 # Connecting asks Pey whether the API key is real, so this only runs against the fake Pey.
 if [ "$("${compose[@]}" exec -T backend printenv PEY_MODE || true)" = "fake" ]; then
-  check "backend connects a store, accepts only what it signed, and charges an order once" \
+  check "backend connects a store, charges an order once and takes a Pey webhook once" \
     "$("${compose[@]}" exec -T backend sh -c \
       'python scripts/issue_onboarding_code.py | python -m local_adapter.store_check' || true)" \
-    "connected signed-request-accepted replay-refused unsigned-refused swapped-body-refused code-works-once charge-created charge-not-duplicated ciphertext-only removed"
+    "connected signed-request-accepted replay-refused unsigned-refused swapped-body-refused code-works-once charge-created charge-not-duplicated webhook-accepted webhook-not-repeated forged-webhook-refused confirmation-worked-off ciphertext-only removed"
 else
   echo "skip - connecting a store (PEY_MODE is not 'fake': it would ask the real Pey)"
 fi
