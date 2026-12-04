@@ -25,11 +25,32 @@ final class FakeWordPress {
 	/** @var list<array<string, mixed>|WP_Error> */
 	public static array $answers = array();
 
+	/** @var array<int, WC_Order> The orders wc_get_order() finds. */
+	public static array $orders = array();
+
+	/** @var list<string> Every query sent to the database. */
+	public static array $queries = array();
+
+	/** @var list<string|null> What the next GET_LOCK() queries answer. Taken ('1') when empty. */
+	public static array $locks = array();
+
+	/** @var list<string> Every line written to WooCommerce's log. */
+	public static array $log = array();
+
+	/** @var array<string, array<string, mixed>> The REST routes registered, by namespace and route. */
+	public static array $routes = array();
+
 	public static function reset(): void {
 		self::$options     = array();
 		self::$environment = 'production';
 		self::$requests    = array();
 		self::$answers     = array();
+		self::$orders      = array();
+		self::$queries     = array();
+		self::$locks       = array();
+		self::$log         = array();
+		self::$routes      = array();
+		$GLOBALS['wpdb']   = new FakeDatabase(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- There is no WordPress here: this is the stand-in.
 	}
 
 	/**
@@ -47,6 +68,103 @@ final class FakeWordPress {
 }
 
 final class WP_Error {
+
+	public function __construct( private string $code = '', private string $message = '', private mixed $data = null ) {
+	}
+
+	public function get_error_code(): string {
+		return $this->code;
+	}
+
+	public function get_error_message(): string {
+		return $this->message;
+	}
+
+	public function get_error_data(): mixed {
+		return $this->data;
+	}
+}
+
+class WP_HTTP_Response {
+
+	/** @var array<string, string> */
+	public array $headers = array();
+
+	public function __construct( public mixed $data = null, public int $status = 200 ) {
+	}
+
+	public function get_data(): mixed {
+		return $this->data;
+	}
+
+	public function header( string $name, string $value ): void {
+		$this->headers[ $name ] = $value;
+	}
+}
+
+final class WP_REST_Response extends WP_HTTP_Response {
+}
+
+final class WP_REST_Request {
+
+	/** @param array<string, mixed> $params */
+	public function __construct( private array $params = array(), private string $route = '' ) {
+	}
+
+	public function get_param( string $name ): mixed {
+		return $this->params[ $name ] ?? null;
+	}
+
+	public function get_route(): string {
+		return $this->route;
+	}
+}
+
+/**
+ * The database, as far as a named lock goes.
+ */
+final class FakeDatabase {
+
+	public string $prefix = 'wp_';
+
+	public function prepare( string $query, mixed ...$values ): string {
+		return vsprintf( str_replace( '%s', "'%s'", $query ), $values );
+	}
+
+	public function get_var( string $query ): ?string {
+		FakeWordPress::$queries[] = $query;
+		if ( str_contains( $query, 'GET_LOCK' ) && array() !== FakeWordPress::$locks ) {
+			return array_shift( FakeWordPress::$locks );
+		}
+		return '1';
+	}
+}
+
+final class FakeLogger {
+
+	/** @param array<string, mixed> $context */
+	public function error( string $message, array $context = array() ): void {
+		FakeWordPress::$log[] = ( $context['source'] ?? '' ) . ': ' . $message;
+	}
+}
+
+function wc_get_logger(): FakeLogger {
+	return new FakeLogger();
+}
+
+function wc_get_order( mixed $id ): WC_Order|false {
+	return is_int( $id ) && isset( FakeWordPress::$orders[ $id ] ) ? FakeWordPress::$orders[ $id ] : false;
+}
+
+/** @param array<string, mixed> $args */
+function register_rest_route( string $route_namespace, string $route, array $args ): bool {
+	FakeWordPress::$routes[ $route_namespace . $route ] = $args;
+	return true;
+}
+
+function add_filter( string $hook, callable $callback, int $priority = 10, int $accepted = 1 ): bool {
+	unset( $hook, $callback, $priority, $accepted );
+	return true;
 }
 
 function wp_parse_url( string $url ): mixed {

@@ -184,6 +184,126 @@ final class OrderChargesTest extends TestCase {
 		self::assertCount( 1, $order->notes );
 	}
 
+	public function test_a_final_status_is_applied_under_the_orders_lock(): void {
+		$order = new WC_Order();
+
+		self::charges()->apply( $order, self::closed( 'paid' ) );
+
+		self::assertCount( 2, FakeWordPress::$queries );
+		self::assertStringContainsString( 'GET_LOCK', FakeWordPress::$queries[0] );
+		self::assertStringContainsString( 'RELEASE_LOCK', FakeWordPress::$queries[1] );
+	}
+
+	public function test_an_open_charge_needs_no_lock(): void {
+		self::charges()->apply( new WC_Order(), self::charge() );
+
+		self::assertSame( array(), FakeWordPress::$queries );
+	}
+
+	public function test_while_another_request_closes_the_order_this_one_changes_nothing(): void {
+		FakeWordPress::$locks = array( '0' );
+		$order                = new WC_Order();
+
+		self::charges()->apply( $order, self::closed( 'paid' ) );
+
+		self::assertSame( array(), $order->transitions );
+		self::assertSame( array(), $order->notes );
+		self::assertSame( array(), $order->meta );
+		self::assertCount( 1, FakeWordPress::$queries, 'A lock that was not taken must not be released.' );
+	}
+
+	public function test_what_another_request_just_applied_is_not_applied_again(): void {
+		// This request read the order while it was pending. Meanwhile another one completed it.
+		$order                   = new WC_Order();
+		$order->meta_in_database = array(
+			OrderCharges::META_CHARGE_ID => COBRO_INMEDIATO_TEST_CHARGE_ID,
+			OrderCharges::META_APPLIED   => 'paid',
+		);
+
+		self::charges()->apply( $order, self::closed( 'paid' ) );
+
+		self::assertSame( array(), $order->transitions );
+		self::assertSame( array(), $order->notes );
+		self::assertSame( 'paid', $order->meta[ OrderCharges::META_APPLIED ] );
+	}
+
+	public function test_an_order_that_already_ended_one_way_is_not_moved_again_by_another(): void {
+		$order = new WC_Order();
+		self::charges()->apply( $order, self::closed( 'expired' ) );
+		// The copy of a request that started earlier still says the order is pending.
+		$stale                   = new WC_Order();
+		$stale->meta_in_database = $order->meta;
+
+		self::charges()->apply( $stale, self::closed( 'paid' ) );
+
+		self::assertSame( array(), $stale->transitions );
+		self::assertCount( 1, $stale->notes );
+		self::assertStringContainsString( '"paid"', $stale->notes[0] );
+	}
+
+	public function test_the_lock_is_given_back_even_if_closing_the_order_fails(): void {
+		$order = new class() extends WC_Order {
+			public function payment_complete( string $transaction_id = '' ): bool {
+				throw new \RuntimeException( 'An extension broke while the order was completed.' );
+			}
+		};
+
+		try {
+			self::charges()->apply( $order, self::closed( 'paid' ) );
+			self::fail( 'The failure was swallowed.' );
+		} catch ( \RuntimeException ) {
+			self::assertStringContainsString( 'RELEASE_LOCK', FakeWordPress::$queries[1] );
+		}
+	}
+
+	public function test_paying_another_way_asks_for_the_same_charge_with_that_method(): void {
+		$order                                       = new WC_Order();
+		$order->meta[ OrderCharges::META_CHARGE_ID ] = COBRO_INMEDIATO_TEST_CHARGE_ID;
+		FakeWordPress::answer(
+			200,
+			cobro_inmediato_test_charge(
+				array(
+					'method'      => 'push',
+					'qr_string'   => null,
+					'push_sent'   => true,
+					'phone_last4' => '4321',
+				)
+			)
+		);
+
+		$charge = self::charges()->pay_with( $order, 'push', array( 'phone' => '5587654321' ) );
+
+		self::assertStringEndsWith( '/v1/charges/' . COBRO_INMEDIATO_TEST_CHARGE_ID . '/switch-method', FakeWordPress::$requests[0]['url'] );
+		self::assertSame(
+			array(
+				'method' => 'push',
+				'phone'  => '5587654321',
+			),
+			json_decode( FakeWordPress::$requests[0]['args']['body'], true )
+		);
+		self::assertSame( 'push', $charge->method );
+		self::assertSame( array(), $order->transitions );
+	}
+
+	public function test_paying_another_way_never_takes_the_charge_of_another_order(): void {
+		$order                                       = new WC_Order();
+		$order->meta[ OrderCharges::META_CHARGE_ID ] = COBRO_INMEDIATO_TEST_CHARGE_ID;
+		FakeWordPress::answer( 200, cobro_inmediato_test_charge( array( 'order_key_hash' => str_repeat( 'a', 64 ) ) ) );
+
+		$this->expectException( BackendException::class );
+		self::charges()->pay_with( $order, 'qr' );
+	}
+
+	public function test_an_order_without_a_charge_gets_one_when_the_buyer_chooses(): void {
+		$order = new WC_Order();
+		FakeWordPress::answer( 201, cobro_inmediato_test_charge() );
+
+		self::charges()->pay_with( $order, 'qr' );
+
+		self::assertStringEndsWith( '/v1/charges', FakeWordPress::$requests[0]['url'] );
+		self::assertSame( COBRO_INMEDIATO_TEST_CHARGE_ID, $order->meta[ OrderCharges::META_CHARGE_ID ] );
+	}
+
 	public function test_an_open_charge_only_updates_what_the_order_remembers(): void {
 		$order = new WC_Order();
 

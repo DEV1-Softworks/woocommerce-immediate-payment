@@ -24,12 +24,39 @@ class WC_Order {
 
 	public int $saves = 0;
 
+	/** @var array<string, mixed>|null What another request wrote to the database since this order was read. */
+	public ?array $meta_in_database = null;
+
 	public function __construct(
 		private int $id = 1001,
 		private string $total = '150.00',
 		private string $status = 'pending',
-		private string $order_key = 'wc_order_abcDEF123' // gitleaks:allow -- a made-up order key.
+		private string $order_key = 'wc_order_abcDEF123', // gitleaks:allow -- a made-up order key.
+		private string $payment_method = 'cobro_inmediato'
 	) {
+	}
+
+	public function needs_payment(): bool {
+		return in_array( $this->status, array( 'pending', 'failed' ), true ) && (float) $this->total > 0;
+	}
+
+	public function get_payment_method(): string {
+		return $this->payment_method;
+	}
+
+	public function get_checkout_order_received_url(): string {
+		return 'https://tienda.example/checkout/order-received/' . $this->id . '/?key=' . $this->order_key;
+	}
+
+	public function get_checkout_payment_url( bool $on_checkout = false ): string {
+		unset( $on_checkout );
+		return 'https://tienda.example/checkout/order-pay/' . $this->id . '/?key=' . $this->order_key;
+	}
+
+	public function read_meta_data( bool $force_read = false ): void {
+		if ( $force_read && null !== $this->meta_in_database ) {
+			$this->meta = $this->meta_in_database;
+		}
 	}
 
 	public function get_id(): int {

@@ -86,26 +86,92 @@ final class OrderCharges {
 	}
 
 	/**
+	 * Pays the order's charge another way, or tries again after a failure.
+	 *
+	 * An order that has no charge yet gets one, starting with this method.
+	 *
+	 * @param \WC_Order             $order  The order.
+	 * @param string                $method One of Charge::METHOD_*.
+	 * @param array<string, string> $extra  What the method needs: `phone`, or `success_url` and `back_url`.
+	 * @throws BackendException When the backend refuses, cannot be reached or answers about another order.
+	 */
+	public function pay_with( \WC_Order $order, string $method, #[\SensitiveParameter] array $extra = array() ): Charge {
+		$charge_id = $order->get_meta( self::META_CHARGE_ID );
+		if ( ! is_string( $charge_id ) || '' === $charge_id ) {
+			return $this->open( $order, $method, $extra );
+		}
+		$charge = $this->client->switch_method( $charge_id, array( 'method' => $method ) + $extra );
+		if ( $charge->charge_id !== $charge_id || ! $this->is_of( $order, $charge ) ) {
+			throw BackendException::invalid_response();
+		}
+		$this->apply( $order, $charge );
+		return $charge;
+	}
+
+	/**
 	 * Records the charge on the order and, when its status is final, moves the order.
 	 *
 	 * A final status is applied once, and only to an order that is still waiting for its
-	 * payment. Anything else gets a note for the merchant and no change of status.
+	 * payment. Anything else gets a note for the merchant and no change of status. Two
+	 * requests can learn of the same final status at the same moment (the buyer's page,
+	 * another tab, the backend's notification): the order's lock lets one of them in.
 	 *
 	 * @param \WC_Order $order  The order.
 	 * @param Charge    $charge Its charge, as the backend just answered.
 	 */
 	public function apply( \WC_Order $order, Charge $charge ): void {
-		$order->update_meta_data( self::META_CHARGE_ID, $charge->charge_id );
-		$order->update_meta_data( self::META_STATUS, $charge->status );
-		$order->update_meta_data( self::META_EXPIRES_AT, $charge->expires_at );
-		if ( $charge->is_open() || $order->get_meta( self::META_APPLIED ) === $charge->status ) {
+		if ( $charge->is_open() ) {
+			$this->remember( $order, $charge );
 			$order->save();
 			return;
 		}
-		$order->update_meta_data( self::META_APPLIED, $charge->status );
-		$order->save();
+		if ( ! OrderLock::acquire( $order->get_id() ) ) {
+			// Another request is closing this order right now. It will finish the job.
+			return;
+		}
+		try {
+			$this->close( $order, $charge );
+		} finally {
+			OrderLock::release( $order->get_id() );
+		}
+	}
 
-		if ( ! $order->has_status( array( 'pending', 'failed' ) ) ) {
+	/**
+	 * Writes what the order remembers of its charge. The caller saves.
+	 *
+	 * @param \WC_Order $order  The order.
+	 * @param Charge    $charge Its charge.
+	 */
+	private function remember( \WC_Order $order, Charge $charge ): void {
+		$order->update_meta_data( self::META_CHARGE_ID, $charge->charge_id );
+		$order->update_meta_data( self::META_STATUS, $charge->status );
+		$order->update_meta_data( self::META_EXPIRES_AT, $charge->expires_at );
+	}
+
+	/**
+	 * Applies a final status to the order, unless it was applied before. Runs under the order's lock.
+	 *
+	 * @param \WC_Order $order  The order.
+	 * @param Charge    $charge Its charge, in a final status.
+	 */
+	private function close( \WC_Order $order, Charge $charge ): void {
+		// From the database, not from this request's copy: another request may have just closed it.
+		$order->read_meta_data( true );
+		$this->remember( $order, $charge );
+		$applied = $order->get_meta( self::META_APPLIED );
+		if ( $applied === $charge->status ) {
+			$order->save();
+			return;
+		}
+		// Not saved yet: it is written together with the order's new status, in one save,
+		// so a request that dies in between cannot leave a paid order marked as handled.
+		$order->update_meta_data( self::META_APPLIED, $charge->status );
+
+		// An order that already took a final status is not waiting either, whatever this
+		// request's copy of its status says.
+		$closed_before = is_string( $applied ) && '' !== $applied;
+		if ( $closed_before || ! $order->has_status( array( 'pending', 'failed' ) ) ) {
+			$order->save();
 			$order->add_order_note(
 				sprintf(
 					/* translators: 1: the status of the charge, 2: the status of the order. */
@@ -130,6 +196,8 @@ final class OrderCharges {
 				$order->update_status( 'on-hold', __( 'Cobro Inmediato: a payment arrived for an amount other than the order total. Review it in your Pey account before fulfilling or refunding.', 'cobro-inmediato' ) );
 				break;
 		}
+		// Each of those saves the order. This one only matters if a filter kept WooCommerce from doing it.
+		$order->save();
 	}
 
 	/**
