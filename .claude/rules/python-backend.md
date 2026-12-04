@@ -66,8 +66,17 @@ paths:
   tracebacks carry locals. A new kind of credential is a new `CredentialKind` plus its
   purpose in `deployment.json`. Never chain a botocore exception to an error: it holds the
   request.
+- Charges (`cobro_inmediato/charges.py`, `handlers/charges.py`, `docs/charges.md`): one
+  charge per order, claimed with a conditional write of the `ORDER#` item; a charge holds
+  instruments (QR, push, link). Anything that asks Pey to create something follows one
+  order: read, record the intention (`creating`) with a conditional write, call Pey once,
+  record the outcome. Never call Pey before the intention is saved, never create a second
+  charge for an order, and never send again an instrument whose outcome is unknown.
+  Change a charge only through `ChargeBook.save(read, changed)`, which checks the version
+  and refuses a closed charge. A buyer's phone number is never stored or logged, only its
+  last four digits. Time in the handler comes from `_now()`, so tests can move it.
 - State changes that must happen once (charge creation, webhook dedup, nonces, status
   transitions) use DynamoDB conditional writes, not read-then-write.
 - Single table. Item families: `STORE#`, `CHARGE#`, `ORDER#{store}#{order}`, `WEBHOOK#`
-  (TTL 72 h), `NONCE#` (TTL 10 min), `ONBOARDING#` (TTL 72 h). TTL attribute is `ttl`. A GSI
-  lists charges by status and `expires_at`.
+  (TTL 72 h), `NONCE#` (TTL 10 min), `ONBOARDING#` (TTL 72 h). TTL attribute is `ttl`. The
+  `gsi1` index lists open charges by `expires_at` (`CHARGE#OPEN`), for the sweeper.

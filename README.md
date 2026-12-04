@@ -8,8 +8,8 @@ push notification, or opening a payment link, and the order is marked paid when 
 is confirmed. Each store charges into its own Pey account.
 
 > **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
-> land one pull request at a time: so far the backend can connect a store and authenticate
-> its requests, and the plugin is still a scaffold.
+> land one pull request at a time: so far the backend can connect a store, authenticate its
+> requests and create charges at Pey, and the plugin is still a scaffold.
 
 ## How it is built
 
@@ -20,6 +20,7 @@ is confirmed. Each store charges into its own Pey account.
 - `infra/`: the AWS CDK app (Python) that deploys everything.
 - `docker/`: the local store used for development and demos.
 - `docs/`: documentation: [connecting a store and signing its requests](docs/store-api.md),
+  [charges and what keeps an order from being charged twice](docs/charges.md),
   [how store credentials are stored](docs/credential-storage.md) and the
   [known gaps in the Pey API docs](docs/known-gaps.md).
 

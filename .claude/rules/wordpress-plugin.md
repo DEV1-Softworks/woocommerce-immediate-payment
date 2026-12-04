@@ -22,6 +22,12 @@ paths:
 - The plugin talks only to the backend, server-side with `wp_remote_*`, signing each request
   with `store_secret`. The browser never sees the backend URL or any secret; it polls the
   plugin's own REST proxy, which requires the order key.
+- One WooCommerce order has one charge (`docs/charges.md`): store its `charge_id` in order
+  meta and ask for it again with the same amount instead of creating another. A charge that
+  expired is final: cancel the order and send the buyer back to checkout; never reuse the
+  order. Amounts go to the backend as text with two decimals, never as a float.
+- The payment link method is off by default and has its own setting, whose description
+  says that a link can be paid by card and can still be paid after the order was cancelled.
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,
   otherwise from options with autoload off. Never render them again after saving. The Pey API
   key and Pey webhook secret pass through the connect request only and are never persisted.
