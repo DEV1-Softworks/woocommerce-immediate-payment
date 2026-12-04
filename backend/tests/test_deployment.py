@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from cobro_inmediato.deployment import DeploymentError, load_deployment, parse_deployment
+from cobro_inmediato import queues
+from cobro_inmediato.deployment import DeploymentError, Queue, load_deployment, parse_deployment
 from cobro_inmediato.store_auth import (
     HEADER_CONTENT_HASH,
     HEADER_ID,
@@ -46,9 +47,12 @@ def test_store_routes_are_guarded_by_the_authorizer_and_connect_is_not() -> None
 
     assert auth["POST /v1/stores/connect"] == "none"
     assert auth["GET /v1/health"] == "none"
+    # Public: the health check, connecting (an onboarding code is its credential) and Pey's
+    # webhooks (signed by Pey, which the function itself checks).
     assert {key for key, mode in auth.items() if mode == "none"} == {
         "GET /v1/health",
         "POST /v1/stores/connect",
+        "POST /v1/pey/webhooks/{store_id}",
     }
     assert set(auth.values()) == {"none", "store"}
     authorizer = deployment.authorizers["store"]
@@ -143,4 +147,88 @@ def test_malformed_credential_purposes_are_rejected(purposes: list[Any]) -> None
     raw["credential_purposes"] = purposes
 
     with pytest.raises(DeploymentError, match=r"[Cc]redential purpose"):
+        parse_deployment(raw)
+
+
+# --- Queues and schedules -----------------------------------------------------------
+
+
+def test_the_queues_and_the_schedule_are_the_ones_the_code_uses() -> None:
+    deployment = load_deployment()
+
+    assert deployment.queues == {
+        queues.CONFIRMATIONS: Queue(consumer="confirmer", batch_size=5, max_receives=8),
+        queues.NOTIFICATIONS: Queue(consumer="notifier", batch_size=5, max_receives=12),
+    }
+    assert deployment.schedules == {"sweeper": 1}
+
+
+def test_a_function_is_run_by_routes_or_one_queue_or_one_schedule() -> None:
+    deployment = load_deployment()
+    by_route = {route.function for route in deployment.routes}
+    by_queue = {queue.consumer for queue in deployment.queues.values()}
+    by_schedule = set(deployment.schedules)
+    guards = {authorizer.function for authorizer in deployment.authorizers.values()}
+
+    runners = [by_route, by_queue, by_schedule, guards]
+    assert sum(len(group) for group in runners) == len(set().union(*runners))
+    assert set().union(*runners) == set(deployment.functions)
+
+
+def test_a_deployment_without_queues_or_schedules_is_valid() -> None:
+    raw = _raw()
+    del raw["queues"]
+    del raw["schedules"]
+
+    deployment = parse_deployment(raw)
+
+    assert deployment.queues == {}
+    assert deployment.schedules == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "spec", "message"),
+    [
+        ("work", {"consumer": "missing"}, "consumer function of its own"),
+        ("work", {"consumer": "charges"}, "consumer function of its own"),
+        ("work", {"consumer": "authorizer"}, "consumer function of its own"),
+        ("work", {"consumer": "notifier"}, "consumer function of its own"),
+        ("Work", {}, "lower-case words"),
+        ("work-queue", {}, "lower-case words"),
+        ("", {}, "lower-case words"),
+        ("work", {"batch_size": 0}, "batch size or receive count"),
+        ("work", {"batch_size": 11}, "batch size or receive count"),
+        ("work", {"batch_size": "5"}, "batch size or receive count"),
+        ("work", {"batch_size": True}, "batch size or receive count"),
+        ("work", {"max_receives": 0}, "batch size or receive count"),
+        ("work", {"max_receives": 2.5}, "batch size or receive count"),
+    ],
+)
+def test_inconsistent_queues_are_rejected(name: str, spec: dict[str, Any], message: str) -> None:
+    raw = _raw()
+    raw["functions"]["worker"] = {"module": "cobro_inmediato.handlers.status"}
+    raw["queues"][name] = {"consumer": "worker", "batch_size": 5, "max_receives": 3, **spec}
+
+    with pytest.raises(DeploymentError, match=message):
+        parse_deployment(raw)
+
+
+@pytest.mark.parametrize(
+    ("function", "minutes", "message"),
+    [
+        ("missing", 1, "function of its own"),
+        ("charges", 1, "function of its own"),
+        ("authorizer", 1, "function of its own"),
+        ("confirmer", 1, "function of its own"),
+        ("clock", 0, "whole minutes"),
+        ("clock", 1.5, "whole minutes"),
+        ("clock", "1", "whole minutes"),
+    ],
+)
+def test_inconsistent_schedules_are_rejected(function: str, minutes: Any, message: str) -> None:
+    raw = _raw()
+    raw["functions"]["clock"] = {"module": "cobro_inmediato.handlers.status"}
+    raw["schedules"] = {function: {"every_minutes": minutes}}
+
+    with pytest.raises(DeploymentError, match=message):
         parse_deployment(raw)
