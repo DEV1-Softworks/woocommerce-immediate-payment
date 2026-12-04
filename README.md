@@ -10,7 +10,8 @@ is confirmed. Each store charges into its own Pey account.
 > **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
 > land one pull request at a time: so far the backend can connect a store, authenticate its
 > requests, create charges at Pey, confirm their payments and notify the store, and the
-> plugin is still a scaffold.
+> plugin offers the payment method at checkout and creates the order's charge. The payment
+> page comes next.
 
 ## How it is built
 
@@ -20,7 +21,8 @@ is confirmed. Each store charges into its own Pey account.
   Every call to Pey and every Pey webhook goes through here.
 - `infra/`: the AWS CDK app (Python) that deploys everything.
 - `docker/`: the local store used for development and demos.
-- `docs/`: documentation: [connecting a store and signing its requests](docs/store-api.md),
+- `docs/`: documentation: [the plugin](docs/plugin.md),
+  [connecting a store and signing its requests](docs/store-api.md),
   [charges and what keeps an order from being charged twice](docs/charges.md),
   [how a payment is confirmed](docs/payment-confirmation.md),
   [what the store is told](docs/notifications.md),
@@ -46,12 +48,17 @@ for storage, a local KMS for encrypting store credentials and a local SQS whose 
 adapter polls for the functions that consume them. It also runs the scheduled function on
 its clock. After editing backend code, run `make restart-backend`.
 
+`make up` also connects the store to that backend, the way a real store connects: an
+onboarding code and `wp cobro-inmediato connect`. The backend answers Pey's calls from an
+in-process fake, so no real money moves.
+
 The first `make up` generates the administrator password and prints it once; save it then.
 Later runs change nothing and print no password.
 
 ```sh
 make smoke                    # check the running store and backend are set up as expected
 make onboarding-code          # issue a code that connects a store to the local backend
+make connect-store            # connect the local store again, if it lost its connection
 make wp CMD="plugin list"     # run any WP-CLI command in the store
 make down                     # stop the store, keep its data
 make reset                    # stop it and delete its data
@@ -68,7 +75,7 @@ Composer.
 ```sh
 make setup   # install every dependency from the lock files
 make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck
-make test    # pytest for the backend and the CDK app
+make test    # pytest for the backend and the CDK app, PHPUnit for the plugin
 make synth   # cdk synth; builds the Lambda packages in Docker (arm64, emulated on x86)
 make help    # everything else
 ```
