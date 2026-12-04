@@ -26,6 +26,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -58,6 +59,10 @@ class CredentialKind(StrEnum):
 
     PEY_API_KEY = "pey_api_key"
     PEY_WEBHOOK_SECRET = "pey_webhook_secret"  # noqa: S105 - a label, not a secret
+    # Signs the store's requests to the backend.
+    STORE_SECRET = "store_secret"  # noqa: S105
+    # Signs the backend's notifications to the store.
+    NOTIFY_SECRET = "notify_secret"  # noqa: S105
 
 
 class CredentialError(Exception):
@@ -119,6 +124,18 @@ class CredentialVault:
 
     def put(self, store_id: str, kind: CredentialKind, secret: Secret) -> None:
         """Encrypt the secret and store it, replacing any previous one of the same kind."""
+        item = self.seal(store_id, kind, secret)
+        _aws(
+            "dynamodb:PutItem",
+            lambda: self._dynamodb.put_item(TableName=self._table_name, Item=item),
+        )
+
+    def seal(self, store_id: str, kind: CredentialKind, secret: Secret) -> dict[str, Any]:
+        """Encrypt the secret and return the item that stores it, without writing it.
+
+        For a caller that has to write several credentials, or a credential and something
+        else, in one DynamoDB transaction. The item holds the ciphertext only.
+        """
         key = _item_key(store_id, kind)
         if not isinstance(secret, Secret):
             raise CredentialConfigurationError("the credential must be wrapped in Secret")
@@ -137,19 +154,13 @@ class CredentialVault:
                 EncryptionContext=_context(store_id, kind),
             ),
         )
-        _aws(
-            "dynamodb:PutItem",
-            lambda: self._dynamodb.put_item(
-                TableName=self._table_name,
-                Item={
-                    **key,
-                    "ciphertext": {"B": encrypted["CiphertextBlob"]},
-                    # The key KMS actually used: tells a rotated-out key from a foreign one.
-                    "key_arn": {"S": encrypted["KeyId"]},
-                    "updated_at": {"S": datetime.now(UTC).isoformat(timespec="seconds")},
-                },
-            ),
-        )
+        return {
+            **key,
+            "ciphertext": {"B": encrypted["CiphertextBlob"]},
+            # The key KMS actually used: tells a rotated-out key from a foreign one.
+            "key_arn": {"S": encrypted["KeyId"]},
+            "updated_at": {"S": datetime.now(UTC).isoformat(timespec="seconds")},
+        }
 
     def get(self, store_id: str, kind: CredentialKind) -> Secret:
         """Decrypt and return the store's credential. Use it and let it go: never keep it."""
@@ -191,8 +202,10 @@ class CredentialVault:
         )
 
 
+@cache
 def credential_vault() -> CredentialVault:
-    """Build the vault of this deployment from ``TABLE_NAME`` and ``CREDENTIALS_KEY_ID``.
+    """The vault of this deployment, built once per process from ``TABLE_NAME`` and
+    ``CREDENTIALS_KEY_ID``. What is reused is the AWS clients, never a credential.
 
     Only a function that the KMS key policy names can use it; the others get
     ``CredentialServiceError`` with code ``AccessDeniedException``.
