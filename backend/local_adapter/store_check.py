@@ -3,13 +3,15 @@
     python scripts/issue_onboarding_code.py | python -m local_adapter.store_check
 
 Reads the operator CLI's output on stdin, connects a throwaway store with that code over
-HTTP, and then behaves the way a store's plugin will, and the way an attacker would. One
-word is printed per check, in capitals when the check failed. The store is removed again,
+HTTP, and then behaves the way a store's plugin will, and the way an attacker would, ending
+with a charge that is asked for three times and must exist once. One word is printed per
+check, in capitals when the check failed. The store is removed again,
 so the check can run any number of times.
 
 It needs ``PEY_MODE=fake``: connecting asks Pey whether the API key is real.
 """
 
+import json
 import os
 import secrets
 import sys
@@ -95,7 +97,42 @@ def _behave(
     passed &= _report("swapped-body-refused", swapped.status_code == HTTPStatus.UNAUTHORIZED)
 
     again = http.post("/v1/stores/connect", json=connect_request)
-    return passed & _report("code-works-once", again.status_code == HTTPStatus.FORBIDDEN)
+    passed &= _report("code-works-once", again.status_code == HTTPStatus.FORBIDDEN)
+    return passed & _charge_once(http, store_id, store_secret)
+
+
+def _charge_once(http: httpx.Client, store_id: str, store_secret: Secret) -> bool:
+    """Ask for the charge of one order three times. Pey must be asked for one QR."""
+    body = json.dumps(
+        {
+            "order_id": "smoke-1",
+            "order_key_hash": "0" * 64,
+            "amount": "1.00",
+            "concept": "Smoke test",
+            "method": "qr",
+        }
+    ).encode()
+    answers = [
+        http.post(
+            "/v1/charges",
+            content=body,
+            headers=sign_request(
+                store_secret, store_id=store_id, method="POST", path="/v1/charges", body=body
+            ),
+        )
+        for _ in range(3)
+    ]
+    charges = [answer.json() for answer in answers]
+    passed = _report(
+        "charge-created",
+        answers[0].status_code == HTTPStatus.CREATED and bool(charges[0].get("qr_string")),
+    )
+    return passed & _report(
+        "charge-not-duplicated",
+        [answer.status_code for answer in answers[1:]] == [HTTPStatus.OK, HTTPStatus.OK]
+        and all(charge == charges[0] for charge in charges[1:])
+        and len(_items(f"ORDER#{store_id}#smoke-1")) == 1,
+    )
 
 
 def _only_ciphertext_stored(store_id: str, handed_over: list[str]) -> bool:
@@ -104,7 +141,7 @@ def _only_ciphertext_stored(store_id: str, handed_over: list[str]) -> bool:
 
 
 def _forget(store_id: str) -> None:
-    """Delete the store, its credentials and the request ids it used."""
+    """Delete the store, its credentials, its charge and the request ids it used."""
     dynamodb = boto3.client("dynamodb")
     table = os.environ[TABLE_NAME_VARIABLE]
     nonces = dynamodb.scan(
@@ -113,7 +150,10 @@ def _forget(store_id: str) -> None:
         ExpressionAttributeValues={":nonces": {"S": f"NONCE#{store_id}#"}},
         ConsistentRead=True,
     )["Items"]
-    for item in [*_items(f"STORE#{store_id}"), *_items(f"ONBOARDING#{store_id}"), *nonces]:
+    orders = _items(f"ORDER#{store_id}#smoke-1")
+    charges = [item for order in orders for item in _items(f"CHARGE#{order['charge_id']['S']}")]
+    mine = [*_items(f"STORE#{store_id}"), *_items(f"ONBOARDING#{store_id}"), *nonces]
+    for item in [*mine, *orders, *charges]:
         dynamodb.delete_item(TableName=table, Key={"pk": item["pk"], "sk": item["sk"]})
 
 
