@@ -9,6 +9,13 @@ from typing import Any
 import pytest
 
 from cobro_inmediato.deployment import DeploymentError, load_deployment, parse_deployment
+from cobro_inmediato.store_auth import (
+    HEADER_CONTENT_HASH,
+    HEADER_ID,
+    HEADER_SIGNATURE,
+    HEADER_STORE,
+    HEADER_TIMESTAMP,
+)
 
 
 def _raw() -> dict[str, Any]:
@@ -25,7 +32,64 @@ def test_packaged_deployment_loads() -> None:
     assert deployment.table.ttl_attribute == "ttl"
     assert [index.name for index in deployment.table.indexes] == ["gsi1"]
     assert "GET /v1/health" in {route.route_key for route in deployment.routes}
-    assert deployment.credential_purposes == ("pey_api_key", "pey_webhook_secret")
+    assert deployment.credential_purposes == (
+        "pey_api_key",
+        "pey_webhook_secret",
+        "store_secret",
+        "notify_secret",
+    )
+
+
+def test_store_routes_are_guarded_by_the_authorizer_and_connect_is_not() -> None:
+    deployment = load_deployment()
+    auth = {route.route_key: route.auth for route in deployment.routes}
+
+    assert auth["POST /v1/stores/connect"] == "none"
+    assert auth["GET /v1/health"] == "none"
+    assert {key for key, mode in auth.items() if mode == "none"} == {
+        "GET /v1/health",
+        "POST /v1/stores/connect",
+    }
+    assert set(auth.values()) == {"none", "store"}
+    authorizer = deployment.authorizers["store"]
+    assert authorizer.function == "authorizer"
+    assert set(authorizer.identity_headers) == {
+        HEADER_STORE,
+        HEADER_CONTENT_HASH,
+        HEADER_ID,
+        HEADER_TIMESTAMP,
+        HEADER_SIGNATURE,
+    }
+
+
+@pytest.mark.parametrize(
+    ("authorizers", "message"),
+    [
+        ({"store": {"function": "missing", "identity_headers": ["a"]}}, "function of its own"),
+        ({"none": {"function": "authorizer", "identity_headers": ["a"]}}, "function of its own"),
+        ({"store": {"function": "authorizer", "identity_headers": []}}, "identity headers"),
+        (
+            {"store": {"function": "authorizer", "identity_headers": ["Webhook-Id"]}},
+            "identity headers",
+        ),
+        ({"store": {"function": "authorizer", "identity_headers": [5]}}, "identity headers"),
+        ({}, "unknown auth mode"),
+    ],
+)
+def test_inconsistent_authorizers_are_rejected(authorizers: dict[str, Any], message: str) -> None:
+    raw = _raw()
+    raw["authorizers"] = authorizers
+
+    with pytest.raises(DeploymentError, match=message):
+        parse_deployment(raw)
+
+
+def test_an_authorizer_function_cannot_also_serve_a_route() -> None:
+    raw = _raw()
+    raw["routes"][0]["function"] = "authorizer"
+
+    with pytest.raises(DeploymentError, match="unknown function"):
+        parse_deployment(raw)
 
 
 def test_every_function_module_defines_a_handler() -> None:
