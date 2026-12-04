@@ -9,25 +9,61 @@ calls Pey, and the buyer's browser never sees the backend.
 
 ## Connecting a store
 
-The connection wizard in the settings page comes in a later release. Until then a store is
-connected from the command line, which is also how an operator automates it:
+WooCommerce > Cobro Inmediato, for a user who can manage WooCommerce. A store that is not
+connected sees three steps in one form ([store-api.md](store-api.md) has the reasons for
+their order):
+
+1. **What the operator sent:** the backend URL and the onboarding code.
+2. **The webhook URL to save in the Pey portal.** The page works it out while the
+   administrator types: `<backend URL>/v1/pey/webhooks/<store id>`, where the store id is
+   the part of the code before the dot. Nothing has been sent anywhere at this point. Once
+   the URL is saved, Pey shows the webhook secret.
+3. **The Pey API key and the Pey webhook secret.**
+
+Submitting the form sends one connect request with the code and both credentials. The
+store keeps the two secrets the backend answers with and nothing else.
+
+- The Pey API key and the Pey webhook secret are **never stored in WordPress**: not in an
+  option, a transient, a log line or the page that comes back. A form that failed gets its
+  two addresses back and has to be given the credentials again.
+- A credential is taken exactly as it was pasted, or refused: nothing "cleans" it.
+- The backend URL must be `https` with nothing after the host. Plain `http` is accepted only
+  when `WP_ENVIRONMENT_TYPE` is `local` or `development`.
+- "Address of this store", under Advanced, says where the backend sends its notifications.
+  It starts as the home URL.
+- If Pey rejects the key, or does not answer, the onboarding code was not spent and the
+  form can be sent again. If the request got no answer at all, the store may have been
+  connected without this site learning its secrets: the next attempt is then refused, and
+  the operator issues a new code for the same store.
+
+A connected store sees, on the same page:
+
+| Part | Shows or does |
+| --- | --- |
+| Connection | Whether the backend accepts the store's requests right now (one signed request, five seconds at most), the backend, the store id, where the backend sends notifications, and the webhook URL that must be in the Pey portal |
+| Replace the Pey credentials | Sends a new API key, a new webhook secret or both to the backend, after the merchant changed them in Pey |
+| Connect again | The same form, for a new code issued for this store |
+| Disconnect | Forgets the connection kept in this site. The store at the backend is not touched |
+
+No secret is ever printed: the store's two cannot be read from the page, and Pey's two are
+not in WordPress to begin with. When the connection is defined in `wp-config.php` (below),
+the page shows it and offers neither "Connect again" nor "Disconnect".
+
+Every form is an `admin-post.php` action that checks the `manage_woocommerce` capability
+and its own nonce before reading anything, and answers with a redirect. What it has to say
+waits for the page in a transient of that user, for two minutes at most.
+
+### From the command line
+
+The same connection, for an operator who automates it:
 
 ```sh
 printf '%s\n%s\n' "$PEY_API_KEY" "$PEY_WEBHOOK_SECRET" |
   wp cobro-inmediato connect --backend-url=https://<api> --code=<onboarding code>
 ```
 
-The steps before that command are in [store-api.md](store-api.md): get an onboarding code
-from the backend's operator, save the webhook URL in the Pey portal, and copy the secret Pey
-reveals. The webhook URL is `<backend URL>/v1/pey/webhooks/<store id>`, and the store id is
-the part of the code before the dot.
-
-- The Pey API key and the Pey webhook secret are read from standard input, so they stay out
-  of the process list and the shell history. They are sent to the backend once and are
-  **never stored in WordPress**.
-- `--site-url` says where the backend reaches the store. It defaults to the home URL.
-- The backend URL must be `https` with nothing after the host. Plain `http` is accepted only
-  when `WP_ENVIRONMENT_TYPE` is `local` or `development`.
+The two Pey credentials are read from standard input, so they stay out of the process list
+and the shell history. `--site-url` says where the backend reaches the store.
 
 | Command | Does |
 | --- | --- |
@@ -46,6 +82,7 @@ the part of the code before the dot.
 | Order meta `_cobro_inmediato_applied_status` | The final status already applied to the order |
 | Order meta `_cobro_inmediato_noted` | The ids of the notifications already written as a note on the order (the last 50) |
 | WP-Cron event `cobro_inmediato_reconcile` | The check of unpaid orders, every five minutes |
+| Transient `cobro_inmediato_flash_<user>_<where>` | What an admin action tells that user on the next page. Two minutes at most, never a secret |
 
 `store_secret` signs the store's requests and `notify_secret` verifies the backend's
 notifications. Neither is a Pey credential. To keep them out of the database, define all
@@ -236,6 +273,17 @@ twice: keep it at 30 or more.
 Stock itself is WooCommerce's: it is reduced when a payment completes the order or puts it
 on hold, and an order cancelled by an expired charge never had its stock reduced.
 
+## On an order's page
+
+An order paid with this method has a "Cobro Inmediato" box in the admin: how its charge
+stands, the charge id (what the backend's operator needs to look it up), Pey's transaction
+id once there is one, and until when the charge can be paid. The box shows what is kept on
+the order and asks nobody.
+
+"Check now" asks the backend for the charge and applies the answer, the same way the
+scheduled check would within five minutes. It needs the `manage_woocommerce` capability and
+a nonce, and it is offered until a final status has been applied to the order.
+
 ## Settings
 
 WooCommerce > Settings > Payments > Cobro Inmediato: enable the method, its title and
@@ -243,12 +291,28 @@ description at checkout, and the payment link switch. Payment links are off by d
 because a link can be paid by card if the Pey account accepts cards, and it never expires at
 Pey, so it can still be paid after its order was cancelled.
 
+## Languages
+
+The plugin's texts are written in English and ship translated to Mexican Spanish
+(`languages/cobro-inmediato-es_MX.po`): what the buyer reads, the admin pages and the notes
+left on orders. WordPress picks the one that matches the site's language. Messages of
+`wp cobro-inmediato` and lines in WooCommerce's log stay in English.
+
+After adding or changing a text in the code:
+
+```sh
+make i18n   # updates the template and the .po from the code, and compiles the .mo
+```
+
+then translate the new entries in the `.po` and run it again. A unit test fails while a
+text of the code has no Spanish translation, a translation dropped a `%s` or a name such as
+CoDi or Pey, or the compiled file is not the one the `.po` gives.
+
 ## Not built yet
 
-- The connection wizard, the order meta box and the Spanish translation. The payment page's
-  texts and the order notes are in English until then.
 - Simulating a payment on the local stack. Until then a local order is paid by hand, with
   the backend's own code.
+- Tests of the admin pages and the payment page in a real browser.
 
 ## Development
 
@@ -261,11 +325,14 @@ make test-plugin    # PHPUnit; needs no WordPress
 The unit tests replace WordPress with a few fakes (`tests/fakes/`). They cover the request
 signature against the vector the backend's tests use, the client, the connection, what a
 charge does to an order, the order's lock, the payment page's routes, the verification of a
-notification against the vector the backend's tests send, the receiver and the scheduled
-check. `make up` connects the local store to the local backend against the fake Pey, and
+notification against the vector the backend's tests send, the receiver, the scheduled
+check, the forms of the connection page, the order's box and the translations. `make up`
+connects the local store to the local backend against the fake Pey, and
 `make smoke` then places an order through the real gateway, loads its payment page, asks
-its routes with and without the order key, and sends the receiver an unsigned, a signed and
-a replayed notification. The local stack runs WP-Cron from its `cron` service once a
+its routes with and without the order key, sends the receiver an unsigned, a signed and
+a replayed notification, prints the connection page for an administrator and looks for the
+store's secrets in it, and tries to disconnect the store without the capability or the
+nonce. The local stack runs WP-Cron from its `cron` service once a
 minute, because WordPress cannot reach its own address from inside its container.
 
 A third-party script goes in `assets/lib/<name>/`, unmodified, with a `README.md` that says

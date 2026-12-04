@@ -11,8 +11,9 @@ is confirmed. Each store charges into its own Pey account.
 > land one pull request at a time: so far the backend can connect a store, authenticate its
 > requests, create charges at Pey, confirm their payments and notify the store, and the
 > plugin offers the payment method at checkout, creates the order's charge, shows the
-> payment page (QR, request to a phone, countdown), receives the backend's notifications
-> and checks unpaid orders on a schedule. The connection wizard comes next.
+> payment page (QR, request to a phone, countdown), receives the backend's notifications,
+> checks unpaid orders on a schedule, and is connected from its own page in the WordPress
+> admin, in English or Mexican Spanish. Simulated payments and browser tests come next.
 
 ## How it is built
 
@@ -79,6 +80,7 @@ make setup   # install every dependency from the lock files
 make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck
 make test    # pytest for the backend and the CDK app, PHPUnit for the plugin
 make synth   # cdk synth; builds the Lambda packages in Docker (arm64, emulated on x86)
+make i18n    # update the plugin's translation files after changing a text
 make help    # everything else
 ```
 
