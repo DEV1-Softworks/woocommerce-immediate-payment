@@ -15,7 +15,11 @@ These apply to every change in every component.
    amount matches and that its status is `PAID`.
 4. **Verify, then parse.** Store → backend, Pey → backend and backend → plugin requests are all
    signed with Standard Webhooks. Check the signature over the raw body before decoding it,
-   and dedup by `webhook-id` with a TTL.
+   and dedup by `webhook-id` with a TTL. A store request is checked in two halves, because
+   an API Gateway authorizer never sees the body: the authorizer verifies the signature
+   over the method, the path and the body's SHA-256, and the function compares the body
+   with that hash (`signed_body`) before parsing. `POST /v1/stores/connect` is the one
+   unsigned route: its credential is the single-use onboarding code.
 5. **Mask personal data.** Phone numbers and CLABEs are masked in logs and in the UI. Use the
    Powertools logger's redaction instead of hand-rolled filtering.
 6. **WordPress.** Capability check and nonce on every admin action. Escape all output and

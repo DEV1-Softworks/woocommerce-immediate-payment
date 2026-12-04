@@ -89,6 +89,10 @@ def build_event(
         "isBase64Encoded": False,
     }
 
+    # API Gateway tells the function how the client reached it.
+    headers.setdefault("x-forwarded-proto", "http")
+    headers.setdefault("x-forwarded-for", request.source_ip)
+
     if cookie_header is not None:
         event["cookies"] = [cookie.strip() for cookie in cookie_header.split(";")]
     if request.query_string:
@@ -105,3 +109,20 @@ def build_event(
             event["body"] = base64.b64encode(request.body).decode("ascii")
             event["isBase64Encoded"] = True
     return event
+
+
+def build_authorizer_event(
+    event: dict[str, Any], identity_headers: tuple[str, ...]
+) -> dict[str, Any]:
+    """Return what API Gateway sends to a Lambda authorizer (payload format 2.0) for a request.
+
+    It is the request's event without the body: an authorizer never sees it.
+    """
+    authorizer_event = {
+        name: value for name, value in event.items() if name not in ("body", "isBase64Encoded")
+    }
+    authorizer_event["type"] = "REQUEST"
+    route = str(event["routeKey"]).replace(" ", "")
+    authorizer_event["routeArn"] = f"arn:aws:execute-api:local:000000000000:local/$default/{route}"
+    authorizer_event["identitySource"] = [event["headers"][name] for name in identity_headers]
+    return authorizer_event

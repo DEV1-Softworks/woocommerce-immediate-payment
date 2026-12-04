@@ -119,6 +119,34 @@ def test_the_table_holds_only_ciphertext(
     assert API_KEY.encode() not in item["ciphertext"]["B"]
 
 
+@pytest.mark.parametrize("kind", list(CredentialKind))
+def test_every_kind_of_credential_is_kept_apart(
+    vault: CredentialVault, kind: CredentialKind
+) -> None:
+    for each in CredentialKind:
+        vault.put(STORE, each, Secret(f"the value of {each.value}"))
+
+    assert vault.get(STORE, kind).reveal() == f"the value of {kind.value}"
+
+
+def test_sealing_encrypts_and_writes_nothing(
+    vault: CredentialVault, dynamodb: "DynamoDBClient", key_id: str
+) -> None:
+    """For callers that write several credentials in one transaction of their own."""
+    item = vault.seal(STORE, CredentialKind.STORE_SECRET, Secret(API_KEY))
+
+    assert dynamodb.scan(TableName=TABLE_NAME)["Items"] == []
+    assert set(item) == {"pk", "sk", "ciphertext", "key_arn", "updated_at"}
+    assert (item["pk"]["S"], item["sk"]["S"]) == (f"STORE#{STORE}", "CREDENTIAL#store_secret")
+    assert item["key_arn"]["S"] == key_id
+    for form in every_form_of(API_KEY):
+        assert form not in repr(item)
+
+    # Written as it is, by whoever asked for it, it reads back like any credential.
+    dynamodb.put_item(TableName=TABLE_NAME, Item=item)
+    assert vault.get(STORE, CredentialKind.STORE_SECRET).reveal() == API_KEY
+
+
 def test_each_store_has_its_own_credentials(vault: CredentialVault) -> None:
     vault.put(STORE, CredentialKind.PEY_API_KEY, Secret(API_KEY))
     vault.put(OTHER_STORE, CredentialKind.PEY_API_KEY, Secret("the-other-store-key"))

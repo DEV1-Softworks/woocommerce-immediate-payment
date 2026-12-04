@@ -31,7 +31,7 @@ setup-plugin: ## Install the plugin's Composer dependencies
 
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp restart-backend smoke
+.PHONY: up down reset wp restart-backend onboarding-code smoke
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
 	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
@@ -47,6 +47,9 @@ wp: ## Run WP-CLI in the local store, e.g. make wp CMD="plugin list"
 
 restart-backend: ## Restart the local backend to pick up edited Python code
 	$(COMPOSE) restart backend
+
+onboarding-code: ## Issue an onboarding code in the local backend (STORE=st_... to reconnect a store)
+	$(COMPOSE) exec -T backend python scripts/issue_onboarding_code.py $(if $(STORE),--store-id $(STORE))
 
 smoke: ## Check that the running local store and backend are set up as expected
 	bash docker/smoke.sh

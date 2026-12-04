@@ -26,8 +26,8 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 `make help` lists every target. Keep this list in sync when a feature adds one.
 
 - `make setup`: install from lock files. `make fmt`. `make synth` (needs Docker). `make plugin-dist`.
-- `make up` / `down` / `reset`: local store (:8080) and backend (:8787). `make smoke` checks
-  them; `make restart-backend` reloads Python edits; `make wp CMD="plugin list"` runs WP-CLI.
+- `make up` / `down` / `reset`: local store (:8080), backend (:8787). `make smoke` checks them;
+  `restart-backend` reloads Python; `wp CMD="plugin list"`; `onboarding-code` issues a code.
 - `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck.
   `make test`: pytest (backend, infra). Per component: `lint-backend`, `test-infra`, etc.
 - One test: `cd backend && uv run pytest tests/test_x.py::test_name`. Pey spec: `make pey-spec-diff`.

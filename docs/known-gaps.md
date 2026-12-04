@@ -22,7 +22,10 @@ question below lets us replace the assumption with the documented behaviour.
    CoDi payment account. `GET /transaction/api-key` proves the key is live, nothing more.
    *Assumption:* connect validates with that call; a key without CoDi only shows up on the
    first charge (`INVALID_STATE`), which the store sees as a failed charge with a clear
-   message. The `apiKeyId` is learned from the first verified webhook.
+   message. The `apiKeyId` is learned from the first verified webhook. The format of a key
+   (prefix, length, alphabet) is not documented either, so connect only refuses what could
+   not be a header value (empty, over 512 characters, spaces, non-ASCII) and lets Pey judge
+   the rest.
 3. **Rate limits.** Every endpoint can return `429 CALL_LIMIT_REACHED` "for the current
    period", but the limit, the period and any `Retry-After` header are undocumented.
    *Assumption:* GETs back off (three attempts inside a 15-second budget) and honour

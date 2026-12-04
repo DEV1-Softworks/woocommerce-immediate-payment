@@ -227,6 +227,7 @@ dependencies = [
     { name = "aws-lambda-powertools" },
     { name = "boto3" },
     { name = "httpx" },
+    { name = "standardwebhooks" },
 ]
 
 [package.dev-dependencies]
@@ -245,6 +246,7 @@ requires-dist = [
     { name = "aws-lambda-powertools", specifier = ">=3" },
     { name = "boto3", specifier = ">=1.40" },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "standardwebhooks", specifier = ">=1.4.1" },
 ]
 
 [package.metadata.requires-dev]
@@ -771,6 +773,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
+]
+
+[[package]]
+name = "standardwebhooks"
+version = "1.4.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/65/e485605a796d60ad756d287c3d254ad75ef41027c113e1f9f4ed598d0dd6/standardwebhooks-1.4.1.tar.gz", hash = "sha256:91f4bd92fcf8e93323953936d4dd50a4d97050aec7410bc48f3094e3507e2b1f", size = 7805, upload-time = "2026-12-02T21:57:15.761Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/27/1f44d66454590ad94d7aadacbbb7bb5956cc9d1d0f72f8f13f2f09a318f4/standardwebhooks-1.4.1-py3-none-any.whl", hash = "sha256:70e0b8e93a2f2cff1a10a4fa81292a9baa1decb91b79cbb45d4c34c1f5dd6e9f", size = 8676, upload-time = "2026-12-02T21:57:14.58Z" },
 ]
 
 [[package]]

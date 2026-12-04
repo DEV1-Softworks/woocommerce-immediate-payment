@@ -107,19 +107,62 @@ def test_credentials_key_rotates(template: Template) -> None:
     )
 
 
-def test_no_function_can_use_the_credentials_key_yet(template: Template) -> None:
-    """Until a function is named, the key policy holds its two fixed statements alone.
-
-    ``test_credentials_key.py`` covers them and what naming a function adds.
-    """
+def key_statements(template: Template) -> dict[str, dict[str, Any]]:
     keys = template.find_resources("AWS::KMS::Key")
     statements = next(iter(keys.values()))["Properties"]["KeyPolicy"]["Statement"]
+    return {statement["Sid"]: statement for statement in statements}
 
-    assert [statement["Sid"] for statement in statements] == [
+
+def function_role(template: Template, name: str) -> str:
+    """The logical id of the role of one function."""
+    [logical_id] = [
+        logical_id
+        for logical_id in template.find_resources("AWS::IAM::Role")
+        if logical_id.startswith(f"{name}Role")
+    ]
+    return logical_id
+
+
+def test_the_key_policy_names_exactly_the_functions_that_need_the_key(template: Template) -> None:
+    """``test_credentials_key.py`` covers the shape of a statement; this is who gets which."""
+    statements = key_statements(template)
+
+    assert set(statements) == {
         "AccountAdministersTheKey",
         "BreakGlassDecrypts",
-    ]
-    assert sorted(statements[0]["Action"]) == sorted(ADMIN_ACTIONS)
+        "AuthorizerDecrypts",
+        "StoresEncrypts",
+    }
+    assert sorted(statements["AccountAdministersTheKey"]["Action"]) == sorted(ADMIN_ACTIONS)
+
+
+def test_the_authorizer_decrypts_the_store_secret_and_nothing_else(template: Template) -> None:
+    statement = key_statements(template)["AuthorizerDecrypts"]
+
+    assert statement["Action"] == "kms:Decrypt"
+    assert statement["Principal"] == {
+        "AWS": {"Fn::GetAtt": [function_role(template, "authorizer"), "Arn"]}
+    }
+    assert statement["Condition"]["StringEquals"] == {
+        "kms:EncryptionContext:purpose": ["store_secret"]
+    }
+
+
+def test_the_stores_function_encrypts_every_credential_and_decrypts_none(
+    template: Template,
+) -> None:
+    statement = key_statements(template)["StoresEncrypts"]
+
+    assert statement["Action"] == "kms:Encrypt"
+    assert statement["Principal"] == {
+        "AWS": {"Fn::GetAtt": [function_role(template, "stores"), "Arn"]}
+    }
+    assert statement["Condition"]["StringEquals"] == {
+        "kms:EncryptionContext:purpose": sorted(load_deployment().credential_purposes)
+    }
+
+
+def test_no_role_carries_a_kms_statement(template: Template) -> None:
     for policy in template.find_resources("AWS::IAM::Policy").values():
         for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
             actions = statement["Action"]
@@ -199,9 +242,56 @@ def test_every_described_route_exists_and_nothing_else(template: Template) -> No
     route_keys = sorted(route["Properties"]["RouteKey"] for route in routes.values())
 
     assert route_keys == sorted(f"{r.method} {r.path}" for r in load_deployment().routes)
+
+
+def test_routes_are_public_or_guarded_exactly_as_described(template: Template) -> None:
+    [authorizer_id] = template.find_resources("AWS::ApiGatewayV2::Authorizer")
+    routes = {
+        route["Properties"]["RouteKey"]: route["Properties"]
+        for route in template.find_resources("AWS::ApiGatewayV2::Route").values()
+    }
+
+    for described in load_deployment().routes:
+        route = routes[f"{described.method} {described.path}"]
+        if described.auth == "none":
+            assert route["AuthorizationType"] == "NONE", described.path
+            assert "AuthorizerId" not in route
+        else:
+            assert route["AuthorizationType"] == "CUSTOM", described.path
+            assert route["AuthorizerId"] == {"Ref": authorizer_id}
+    # The only doors without a guard: the liveness check and the redemption of a code.
+    assert sorted(key for key, route in routes.items() if route["AuthorizationType"] == "NONE") == [
+        "GET /v1/health",
+        "POST /v1/stores/connect",
+    ]
+
+
+def test_the_authorizer_sees_every_request_and_needs_all_five_headers(template: Template) -> None:
+    spec = load_deployment().authorizers["store"]
+
+    template.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
     template.has_resource_properties(
-        "AWS::ApiGatewayV2::Route", {"RouteKey": "GET /v1/health", "AuthorizationType": "NONE"}
+        "AWS::ApiGatewayV2::Authorizer",
+        {
+            "AuthorizerType": "REQUEST",
+            "AuthorizerPayloadFormatVersion": "2.0",
+            "EnableSimpleResponses": True,
+            # No cache: a signature and its request id are good for one request.
+            "AuthorizerResultTtlInSeconds": 0,
+            "IdentitySource": [f"$request.header.{header}" for header in spec.identity_headers],
+        },
     )
+    assert len(spec.identity_headers) == 5
+
+
+def test_only_api_gateway_may_invoke_the_functions(template: Template) -> None:
+    permissions = template.find_resources("AWS::Lambda::Permission")
+
+    assert permissions
+    for permission in permissions.values():
+        assert permission["Properties"]["Principal"] == "apigateway.amazonaws.com"
+        assert permission["Properties"]["Action"] == "lambda:InvokeFunction"
+        assert "SourceArn" in permission["Properties"]
 
 
 def test_api_has_no_cors_configuration(template: Template) -> None:
@@ -225,37 +315,109 @@ def test_functions_run_python_313_on_arm64(template: Template) -> None:
 
 
 def test_handler_points_at_the_flattened_module(template: Template) -> None:
-    template.has_resource_properties(
-        "AWS::Lambda::Function", {"Handler": "cobro_inmediato.handlers.status.handler"}
+    handlers = sorted(
+        function["Properties"]["Handler"]
+        for function in template.find_resources("AWS::Lambda::Function").values()
+    )
+
+    assert handlers == sorted(
+        f"{module}.handler" for module in load_deployment().functions.values()
     )
 
 
-def test_function_environment_holds_no_secrets(template: Template) -> None:
-    for function in template.find_resources("AWS::Lambda::Function").values():
+def test_function_environment_holds_names_of_resources_and_no_secrets(
+    stack: BackendStack, template: Template
+) -> None:
+    powertools = {
+        "POWERTOOLS_SERVICE_NAME",
+        "POWERTOOLS_METRICS_NAMESPACE",
+        "POWERTOOLS_LOG_LEVEL",
+    }
+    expected = {
+        "status": powertools,
+        "authorizer": powertools | {"TABLE_NAME", "CREDENTIALS_KEY_ID"},
+        "stores": powertools | {"TABLE_NAME", "CREDENTIALS_KEY_ID"},
+    }
+    table_name = stack.resolve(stack.table.table_name)
+    key_arn = stack.resolve(stack.credentials_key.key.key_arn)
+
+    functions = template.find_resources("AWS::Lambda::Function")
+    assert len(functions) == len(expected)
+    for function in functions.values():
         variables = function["Properties"]["Environment"]["Variables"]
+        name = variables["POWERTOOLS_SERVICE_NAME"]
 
-        assert set(variables) == {
-            "POWERTOOLS_SERVICE_NAME",
-            "POWERTOOLS_METRICS_NAMESPACE",
-            "POWERTOOLS_LOG_LEVEL",
-        }
+        assert set(variables) == expected[name], name
+        assert variables.get("TABLE_NAME", table_name) == table_name
+        assert variables.get("CREDENTIALS_KEY_ID", key_arn) == key_arn
+        # In AWS the backend talks to the real Pey and stores are on https.
+        assert "PEY_MODE" not in variables
+        assert "ALLOW_HTTP_STORE_URLS" not in variables
 
 
-def test_function_roles_can_only_write_their_own_logs(template: Template) -> None:
+def table_permissions(template: Template, name: str) -> dict[str, list[str]]:
+    """Action -> the partition-key patterns a function may use it on."""
+    role = function_role(template, name)
+    granted: dict[str, list[str]] = {}
+    for policy in template.find_resources("AWS::IAM::Policy").values():
+        if policy["Properties"]["Roles"] != [{"Ref": role}]:
+            continue
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            actions = statement["Action"]
+            actions = [actions] if isinstance(actions, str) else actions
+            if actions[0].startswith("logs:"):
+                assert sorted(actions) == ["logs:CreateLogStream", "logs:PutLogEvents"]
+                assert statement["Resource"] != "*"
+                continue
+            assert statement["Effect"] == "Allow"
+            assert statement["Resource"] != "*"
+            assert list(statement["Condition"]) == ["ForAllValues:StringLike"]
+            patterns = statement["Condition"]["ForAllValues:StringLike"]["dynamodb:LeadingKeys"]
+            for action in actions:
+                granted.setdefault(action, []).extend(patterns)
+    return granted
+
+
+def test_each_function_reaches_only_its_own_item_families(template: Template) -> None:
+    assert table_permissions(template, "status") == {}
+    assert table_permissions(template, "authorizer") == {
+        "dynamodb:GetItem": ["STORE#*"],
+        "dynamodb:PutItem": ["NONCE#*"],
+    }
+    assert table_permissions(template, "stores") == {
+        "dynamodb:GetItem": ["STORE#*", "ONBOARDING#*"],
+        "dynamodb:DeleteItem": ["ONBOARDING#*"],
+        "dynamodb:ConditionCheckItem": ["STORE#*"],
+        "dynamodb:PutItem": ["STORE#*"],
+        "dynamodb:UpdateItem": ["STORE#*"],
+    }
+
+
+def test_no_role_has_a_managed_policy_a_wildcard_resource_or_a_scan(template: Template) -> None:
     for role in template.find_resources("AWS::IAM::Role").values():
         assert "ManagedPolicyArns" not in role["Properties"]
 
-    policies = {
-        logical_id: policy
-        for logical_id, policy in template.find_resources("AWS::IAM::Policy").items()
-        if "BreakGlass" not in logical_id
-    }
-    assert len(policies) == len(load_deployment().functions)
-    for policy in policies.values():
+    for policy in template.find_resources("AWS::IAM::Policy").values():
         for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            actions = statement["Action"]
+            actions = [actions] if isinstance(actions, str) else actions
+
             assert statement["Effect"] == "Allow"
-            assert sorted(statement["Action"]) == ["logs:CreateLogStream", "logs:PutLogEvents"]
             assert statement["Resource"] != "*"
+            assert not any("*" in action for action in actions)
+            assert not {"dynamodb:Scan", "dynamodb:Query", "dynamodb:BatchGetItem"} & set(actions)
+
+
+def test_the_stores_function_has_time_to_ask_pey(template: Template) -> None:
+    timeouts = {
+        function["Properties"]["Environment"]["Variables"]["POWERTOOLS_SERVICE_NAME"]: function[
+            "Properties"
+        ]["Timeout"]
+        for function in template.find_resources("AWS::Lambda::Function").values()
+    }
+
+    # Under API Gateway's 30 seconds, over the Pey client's 15.
+    assert timeouts == {"status": 10, "authorizer": 10, "stores": 29}
 
 
 def test_log_groups_expire(template: Template) -> None:

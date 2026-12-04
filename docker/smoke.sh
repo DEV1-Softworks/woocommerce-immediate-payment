@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks that the environment started by `make up` is the one we expect: WordPress in es_MX,
 # WooCommerce in MXN, the three sample products, the plugin active, pages served over HTTP,
-# outgoing mail landing in Mailpit, and the local backend up with its table and its KMS key
-# and reachable from WordPress. Run it with `make smoke`.
+# outgoing mail landing in Mailpit, and the local backend up with its table and its KMS key,
+# reachable from WordPress, and able to connect a store and tell its requests from forged
+# ones. Run it with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -116,6 +117,13 @@ try:
 finally:
     vault.delete("smoke_a", kind)
     vault.delete("smoke_b", kind)' || true)" "round-trip ciphertext-only bound-to-its-store"
+# A throwaway store, from the operator's CLI to a signed request and back out of the table.
+# Connecting asks Pey whether the API key is real, so this only runs against the fake Pey.
+if [ "$("${compose[@]}" exec -T backend printenv PEY_MODE || true)" = "fake" ]; then
+  check "backend connects a store and accepts only what that store signed"     "$("${compose[@]}" exec -T backend sh -c       'python scripts/issue_onboarding_code.py | python -m local_adapter.store_check' || true)"     "connected signed-request-accepted replay-refused unsigned-refused swapped-body-refused code-works-once ciphertext-only removed"
+else
+  echo "skip - connecting a store (PEY_MODE is not 'fake': it would ask the real Pey)"
+fi
 check "WordPress can reach the backend"   "$("${compose[@]}" exec -T wordpress curl -sS http://backend:8787/v1/health || true)"   '{"status":"ok"}'
 
 echo

@@ -1,0 +1,17 @@
+{
+  "description": "A store request signed as docs/store-api.md describes. The secret is made up.",
+  "store_secret": "whsec_c3RvcmUtcmVxdWVzdC10ZXN0LXZlY3Rvci1rZXktMDE=",
+  "store_id": "st_0123456789abcdef01234567",
+  "method": "POST",
+  "path": "/v1/charges",
+  "query": "",
+  "body": "{\"order_id\":\"1001\",\"amount\":\"150.00\"}",
+  "signed_payload": "POST /v1/charges\nabb7e3a27dd7bab394d117febabe52f8efd88cde1b49c171edad441f977649fe",
+  "headers": {
+    "cobro-store-id": "st_0123456789abcdef01234567",
+    "cobro-content-sha256": "abb7e3a27dd7bab394d117febabe52f8efd88cde1b49c171edad441f977649fe",
+    "webhook-id": "msg_2f1c9a7e5b3d4c6f8a0b1c2d3e4f5a6b",
+    "webhook-timestamp": "1796400000",
+    "webhook-signature": "v1,+CmO3nCM+KoLmc95UOkdWxWep83hAOz4KeRG2JAEqkM="
+  }
+}
