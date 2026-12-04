@@ -1,6 +1,7 @@
 """Client for the Pey API: CoDi QR, CoDi push, payment links and transaction lookups.
 
-The only code in the project that talks to ``api.pey.mx``.
+The only code in the project that talks to ``api.pey.mx``. Start from
+``create_pey_client``; ``PEY_MODE=fake`` swaps in ``FakePeyClient`` for local work.
 """
 
 from pey_client._validation import (
@@ -24,6 +25,8 @@ from pey_client.errors import (
     PeyTransportError,
     PeyValidationError,
 )
+from pey_client.factory import create_pey_client, pey_mode
+from pey_client.fake import FakePayment, FakePaymentError, FakePeyApi, FakePeyClient
 from pey_client.models import (
     PAYABLE_CODI_PUSH,
     PAYABLE_CODI_QR,
@@ -46,6 +49,10 @@ __all__ = [
     "PAYABLE_CODI_QR",
     "PAYABLE_PAYMENT_LINK",
     "CodiQr",
+    "FakePayment",
+    "FakePaymentError",
+    "FakePeyApi",
+    "FakePeyClient",
     "PaymentLink",
     "PaymentLinkDetails",
     "PaymentLinkPayment",
@@ -65,7 +72,9 @@ __all__ = [
     "PushNotification",
     "Transaction",
     "TransactionPage",
+    "create_pey_client",
     "from_centavos",
     "normalize_concept",
+    "pey_mode",
     "to_centavos",
 ]
