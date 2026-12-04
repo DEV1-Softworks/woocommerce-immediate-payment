@@ -18,7 +18,8 @@ is confirmed. Each store charges into its own Pey account.
   Every call to Pey and every Pey webhook goes through here.
 - `infra/`: the AWS CDK app (Python) that deploys everything.
 - `docker/`: the local store used for development and demos.
-- `docs/`: documentation, including [known gaps in the Pey API docs](docs/known-gaps.md).
+- `docs/`: documentation: [how store credentials are stored](docs/credential-storage.md)
+  and the [known gaps in the Pey API docs](docs/known-gaps.md).
 
 ## Local store
 
@@ -35,7 +36,8 @@ Mailpit at http://localhost:8025.
 
 The same command starts a local copy of the backend at http://localhost:8787: the Lambda
 handlers behind a small HTTP adapter that feeds them API Gateway events, with DynamoDB Local
-for storage. After editing backend code, run `make restart-backend`.
+for storage and a local KMS for encrypting store credentials. After editing backend code,
+run `make restart-backend`.
 
 The first `make up` generates the administrator password and prints it once; save it then.
 Later runs change nothing and print no password.
