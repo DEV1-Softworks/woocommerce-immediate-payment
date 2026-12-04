@@ -128,7 +128,15 @@ def guarded(
     try:
         return resolve()
     except Exception as error:
-        where = traceback.extract_tb(error.__traceback__)[-1]
-        summary = f"{type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
-        failure = UnhandledError(f"{summary}: {error}" if isinstance(error, safe) else summary)
+        failure = UnhandledError(describe(error, safe=safe))
     raise failure
+
+
+def describe(error: Exception, *, safe: tuple[type[Exception], ...] = ()) -> str:
+    """An exception as its class and the line that raised it, fit for a log.
+
+    Its message is added only for the classes in ``safe``.
+    """
+    where = traceback.extract_tb(error.__traceback__)[-1]
+    summary = f"{type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
+    return f"{summary}: {error}" if isinstance(error, safe) else summary

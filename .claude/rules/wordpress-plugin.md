@@ -26,6 +26,12 @@ paths:
   meta and ask for it again with the same amount instead of creating another. A charge that
   expired is final: cancel the order and send the buyer back to checkout; never reuse the
   order. Amounts go to the backend as text with two decimals, never as a float.
+- The backend tells the plugin what happened to a charge at
+  `/?rest_route=/cobro-inmediato/v1/notify` (`docs/notifications.md`): verify the signature
+  over the raw body with `notify_secret` before parsing, take each `webhook-id` once, match
+  the order by `charge_id` and `order_key_hash`, and apply a transition only from the state
+  it expects. `charge.extra_payment` adds a note and never changes an order's status. The
+  same transitions must also work from `GET /charges/{id}`: a notification can be late.
 - The payment link method is off by default and has its own setting, whose description
   says that a link can be paid by card and can still be paid after the order was cancelled.
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,

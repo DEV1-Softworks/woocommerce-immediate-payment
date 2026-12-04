@@ -49,6 +49,15 @@ class AuthorizerSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class QueueSpec:
+    # The one function that consumes the queue.
+    consumer: str
+    batch_size: int
+    # Receives after which a message goes to the dead-letter queue.
+    max_receives: int
+
+
+@dataclass(frozen=True, slots=True)
 class DeploymentSpec:
     table: TableSpec
     # Function name -> dotted module that defines its ``handler``.
@@ -56,6 +65,10 @@ class DeploymentSpec:
     # Auth mode of a route -> the Lambda authorizer that guards it. "none" has none.
     authorizers: dict[str, AuthorizerSpec]
     routes: tuple[RouteSpec, ...]
+    # Queue name -> the queue and its consumer.
+    queues: dict[str, QueueSpec]
+    # Function name -> every how many minutes it runs.
+    schedules: dict[str, int]
     # The kinds of store credential: the ``purpose`` values of the KMS encryption context.
     credential_purposes: tuple[str, ...]
 
@@ -79,6 +92,8 @@ def load_deployment() -> DeploymentSpec:
             for name, spec in raw["authorizers"].items()
         },
         routes=tuple(RouteSpec(**route) for route in raw["routes"]),
+        queues={name: QueueSpec(**spec) for name, spec in raw["queues"].items()},
+        schedules={name: spec["every_minutes"] for name, spec in raw["schedules"].items()},
         credential_purposes=tuple(raw["credential_purposes"]),
     )
 

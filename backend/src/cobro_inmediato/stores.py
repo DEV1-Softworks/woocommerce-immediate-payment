@@ -41,6 +41,8 @@ if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBClient
 
 STATUS_ACTIVE = "active"
+# Lets a store on plain http connect. For the local stack: see ``local_stores_allowed``.
+ALLOW_HTTP_VARIABLE = "ALLOW_HTTP_STORE_URLS"
 
 MAX_CODE_LIFETIME = timedelta(hours=72)
 NONCE_LIFETIME = timedelta(minutes=10)
@@ -307,6 +309,18 @@ class StoreDirectory:
         else:
             return
         raise on_condition_failure
+
+
+def local_stores_allowed() -> bool:
+    """Whether a store may be on plain http and on a private address: the local stack only.
+
+    Never in AWS: a store's URL is where notifications about its orders are sent.
+    """
+    if os.environ.get(ALLOW_HTTP_VARIABLE, "").strip().lower() not in ("1", "true"):
+        return False
+    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        raise StoreError(f"{ALLOW_HTTP_VARIABLE} is for local development and cannot be set in AWS")
+    return True
 
 
 @cache

@@ -38,7 +38,12 @@ paths:
   no `Scan` or `Query` for a function unless its statement cannot reach other stores' items.
   `tests/test_backend_stack.py` lists the exact permissions of every function: update it in
   the same commit as the grant.
-- Queues have a DLQ. Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
+- Queues and schedules come from `deployment.json` too (`_add_queues`, `_add_schedules`).
+  Every queue has a dead-letter queue with an alarm on its first message, refuses plain
+  HTTP, and feeds its consumer with partial batch failures on. Its visibility timeout is six
+  times the consumer's. A function sends to a queue only through `_allow_sending`. A
+  scheduled function is never retried by EventBridge or Lambda: the next tick is the retry.
+- Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
 - When `cdk synth` reports unconfigured feature flags, set them explicitly in `cdk.json`.
 - Test security-relevant properties with `aws_cdk.assertions` (encryption, IAM scope, PITR,
   no public access), not just that the stack synthesizes.

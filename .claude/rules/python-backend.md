@@ -12,11 +12,13 @@ paths:
 - Layout: application code in `src/cobro_inmediato/`, the Pey client in `src/pey_client/`,
   tests in `tests/` (shared fixtures in `tests/support.py`), operator CLIs in `scripts/`.
   Everything under `src/` is bundled into the Lambda package; `local_adapter/` (the local
-  stand-in for API Gateway and its authorizer) is not.
+  stand-in for API Gateway, its authorizer, the queue event sources and the schedule) is not.
 - `src/cobro_inmediato/deployment.json` is the single description of the table keys, the
-  functions and the HTTP routes. CDK and the local adapter both read it. To add an endpoint:
-  add the route (and the function, if new) there, write `handlers/<function>.py` exposing
-  `handler`, and grant the function what it needs in `infra/stacks/backend_stack.py`.
+  functions, the HTTP routes, the queues and the schedules. CDK and the local adapter both
+  read it. To add an endpoint: add the route (and the function, if new) there, write
+  `handlers/<function>.py` exposing `handler`, and grant the function what it needs in
+  `infra/stacks/backend_stack.py`. A function is run by routes, by one queue or by one
+  schedule, never by two of them.
 - Handlers use the Powertools `APIGatewayHttpResolver` and `Logger`. Bodies can arrive
   base64-encoded (`isBase64Encoded`): decode before verifying a signature over the raw body.
 - Libraries: `aws-lambda-powertools` (Logger with redaction, Tracer, Metrics, event handler,
@@ -75,8 +77,26 @@ paths:
   Change a charge only through `ChargeBook.save(read, changed)`, which checks the version
   and refuses a closed charge. A buyer's phone number is never stored or logged, only its
   last four digits. Time in the handler comes from `_now()`, so tests can move it.
+- Confirmation (`cobro_inmediato/confirmation.py`, `docs/payment-confirmation.md`): the
+  only code that closes a charge. A webhook or the clock is a reason to ask Pey, never
+  evidence: `handlers/pey_webhooks.py` takes only an event type and an id from a verified
+  body, and `Confirmation` decides from Pey's answer (paid, belongs to the charge, same
+  amount). Close a charge only through `ChargeBook.record_payment` or `expire`, and expire
+  only after asking Pey about every instrument. A payment for a closed charge is recorded
+  (`duplicate`, `late`) and never changes it. What `payableId` holds is undocumented: never
+  refuse a payment on that field alone.
+- Queues (`cobro_inmediato/queues.py`): `queues.send(name, message)` to enqueue, and a
+  consumer's handler is `queues.consume(event, context, work, ...)`, which reports partial
+  batch failures and spaces retries out. `work` raises `TryLaterError` for what may succeed
+  later (its message is logged: no request data in it); any other exception is logged as a
+  defect, class and line only. Messages carry ids, never a secret, a phone or a CLABE. A
+  message can arrive twice: every consumer must be safe to repeat.
+- Notifications (`handlers/notifier.py`, `docs/notifications.md`): one id per outcome of a
+  charge (`<charge_id>.paid`), signed with `notify_secret` at delivery time. Keep the
+  payload and the ids in step with that document: the plugin is written against it.
 - State changes that must happen once (charge creation, webhook dedup, nonces, status
   transitions) use DynamoDB conditional writes, not read-then-write.
-- Single table. Item families: `STORE#`, `CHARGE#`, `ORDER#{store}#{order}`, `WEBHOOK#`
-  (TTL 72 h), `NONCE#` (TTL 10 min), `ONBOARDING#` (TTL 72 h). TTL attribute is `ttl`. The
-  `gsi1` index lists open charges by `expires_at` (`CHARGE#OPEN`), for the sweeper.
+- Single table. Item families: `STORE#`, `CHARGE#` (with its `PAYMENT#` items),
+  `ORDER#{store}#{order}`, `WEBHOOK#` (TTL 72 h), `NONCE#` (TTL 10 min), `ONBOARDING#`
+  (TTL 72 h). TTL attribute is `ttl`. The `gsi1` index lists open charges by `expires_at`
+  (`CHARGE#OPEN`), for the sweeper.

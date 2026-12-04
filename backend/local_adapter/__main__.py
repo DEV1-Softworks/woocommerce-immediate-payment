@@ -5,20 +5,25 @@
 - ``AWS_ENDPOINT_URL_DYNAMODB``: must point at DynamoDB Local whenever ``TABLE_NAME`` is set.
 - ``CREDENTIALS_KEY_ID``: the alias of the KMS key to create on start-up, if set.
 - ``AWS_ENDPOINT_URL_KMS``: must point at the local KMS whenever ``CREDENTIALS_KEY_ID`` is set.
+- ``QUEUE_PREFIX``: if set, the queues of the deployment are created on start-up under this
+  prefix, their consumers are fed from them and the scheduled functions run on their clock.
+- ``AWS_ENDPOINT_URL_SQS``: must point at the local SQS whenever ``QUEUE_PREFIX`` is set.
 """
 
 import logging
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable
 
 import boto3
-from botocore.exceptions import BotoCoreError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from cobro_inmediato.credentials import KEY_ID_VARIABLE
 from cobro_inmediato.deployment import load_deployment
 from local_adapter.kms import ensure_key
+from local_adapter.queues import QueueRunner, ensure_queues, run_schedule
 from local_adapter.server import LocalApi, make_server
 from local_adapter.table import ensure_table
 
@@ -42,6 +47,38 @@ def _prepare_key(alias: str) -> None:
     logger.info("Key %s %s.", alias, "created" if created else "already exists")
 
 
+def _start_workers(prefix: str, api: LocalApi, stop: threading.Event) -> None:
+    """Create the queues, then poll them and keep the schedules, each on its own thread."""
+    _require_local_endpoint("QUEUE_PREFIX", "AWS_ENDPOINT_URL_SQS")
+    deployment = load_deployment()
+    client = boto3.client("sqs")
+    urls = _once_reachable(lambda: ensure_queues(client, deployment, prefix))
+    for name, url in urls.items():
+        # Where the functions of this process find the queue.
+        os.environ[f"QUEUE_URL_{name.upper()}"] = url
+    runner = QueueRunner(
+        deployment,
+        client,
+        urls,
+        api.handler_for,
+        recover=lambda: ensure_queues(client, deployment, prefix),
+    )
+    for name in urls:
+        threading.Thread(
+            target=runner.run_forever, args=(name, stop), name=f"queue-{name}", daemon=True
+        ).start()
+    for function, minutes in deployment.schedules.items():
+        threading.Thread(
+            target=run_schedule,
+            args=(function, minutes, api.handler_for(function), stop),
+            name=f"schedule-{function}",
+            daemon=True,
+        ).start()
+    logger.info(
+        "Queues %s polled; %s on schedule.", ", ".join(urls), ", ".join(deployment.schedules)
+    )
+
+
 def _require_local_endpoint(setting: str, endpoint_variable: str) -> None:
     # Never fall through to real AWS with whatever credentials the shell happens to hold.
     if not os.environ.get(endpoint_variable):
@@ -54,7 +91,8 @@ def _once_reachable[T](action: Callable[[], T]) -> T:
     for _ in range(_START_ATTEMPTS - 1):
         try:
             return action()
-        except BotoCoreError:
+        except (BotoCoreError, ClientError):
+            # ClientError too: ElasticMQ answers before it is ready to create a queue.
             time.sleep(1)
     return action()
 
@@ -75,13 +113,19 @@ def main() -> None:
 
     host = os.environ.get("LOCAL_API_HOST", "0.0.0.0")  # noqa: S104 -- runs inside a container
     port = int(os.environ.get("LOCAL_API_PORT", "8787"))
-    server = make_server(host, port, LocalApi(load_deployment()))
+    api = LocalApi(load_deployment())
+    stop = threading.Event()
+    queue_prefix = os.environ.get("QUEUE_PREFIX")
+    if queue_prefix:
+        _start_workers(queue_prefix, api, stop)
+    server = make_server(host, port, api)
     logger.info("Local API listening on http://%s:%d", host, port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         logger.info("Stopping.")
     finally:
+        stop.set()
         server.server_close()
 
 

@@ -14,10 +14,16 @@ from cobro_inmediato.charges import (
     METHOD_PUSH,
     METHOD_QR,
     OPEN_INDEX_PARTITION,
+    PAYMENT_AMOUNT_MISMATCH,
+    PAYMENT_APPLIED,
+    PAYMENT_DUPLICATE,
+    PAYMENT_LATE,
     REUSE_MARGIN,
     STATE_ACTIVE,
     STATE_CREATING,
     STATE_FAILED,
+    STATUS_AMOUNT_MISMATCH,
+    STATUS_EXPIRED,
     STATUS_FAILED,
     STATUS_PAID,
     STATUS_PENDING,
@@ -25,6 +31,7 @@ from cobro_inmediato.charges import (
     Charge,
     ChargeBook,
     ChargeChangedError,
+    Payment,
 )
 from tests.support import TABLE_NAME, Backend
 
@@ -352,3 +359,224 @@ def test_a_charge_takes_instruments_only_while_open_unexpired_and_young() -> Non
     assert extended.accepts_instruments(NOW + SWITCH_WINDOW - timedelta(seconds=1))
     assert not extended.accepts_instruments(NOW + SWITCH_WINDOW)
     assert not replace(charge, status=STATUS_PAID).accepts_instruments(NOW)
+
+
+# --- Payments and expiry: a charge is closed once -----------------------------------
+
+LATER = NOW + timedelta(minutes=2)
+
+
+def opened(book: ChargeBook, **how: str) -> Charge:
+    charge = started(**how)
+    assert book.open(charge)
+    return book.save(charge, with_qr(charge))
+
+
+def paid(transaction_id: str = "01TX1", amount_centavos: int = 15_000) -> Payment:
+    return Payment(
+        transaction_id=transaction_id,
+        amount_centavos=amount_centavos,
+        paid_at=NOW + timedelta(minutes=1),
+        tracking_key="0123456789",
+    )
+
+
+def in_open_index(backend: Backend, charge_id: str) -> bool:
+    item = backend.items(f"CHARGE#{charge_id}")[0]
+    return "gsi1pk" in item
+
+
+def test_a_payment_of_the_right_amount_pays_the_charge(backend: Backend, book: ChargeBook) -> None:
+    charge = opened(book)
+
+    after, recorded, first = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    assert first is True
+    assert recorded.outcome == PAYMENT_APPLIED
+    assert after.status == STATUS_PAID
+    assert after.closed_at == LATER
+    assert after.closing_transaction_id == "01TX1"
+    assert after.version == charge.version + 1
+    assert book.get(charge.charge_id) == after
+    assert book.payments(charge.charge_id) == [recorded]
+    assert not in_open_index(backend, charge.charge_id)
+    assert book.open_charge_ids(limit=10) == []
+
+
+def test_a_payment_of_another_amount_closes_the_charge_as_a_mismatch(book: ChargeBook) -> None:
+    charge = opened(book)
+
+    after, recorded, _ = book.record_payment(
+        charge.charge_id, paid(amount_centavos=14_999), now=LATER
+    )
+
+    assert recorded.outcome == PAYMENT_AMOUNT_MISMATCH
+    assert after.status == STATUS_AMOUNT_MISMATCH
+    assert after.closing_transaction_id == "01TX1"
+
+
+def test_the_same_transaction_is_recorded_once(book: ChargeBook) -> None:
+    charge = opened(book)
+    after, recorded, _ = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    again, known, first = book.record_payment(
+        charge.charge_id, paid(amount_centavos=1), now=LATER + timedelta(hours=1)
+    )
+
+    assert first is False
+    assert known == recorded
+    assert again == after
+    assert len(book.payments(charge.charge_id)) == 1
+
+
+def test_a_second_payment_of_a_paid_charge_is_a_duplicate_and_changes_nothing(
+    book: ChargeBook,
+) -> None:
+    charge = opened(book)
+    after, _, _ = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    still, second, first = book.record_payment(charge.charge_id, paid("01TX2"), now=LATER)
+
+    assert first is True
+    assert second.outcome == PAYMENT_DUPLICATE
+    assert still == after
+    assert still.closing_transaction_id == "01TX1"
+    assert {payment.outcome for payment in book.payments(charge.charge_id)} == {
+        PAYMENT_APPLIED,
+        PAYMENT_DUPLICATE,
+    }
+
+
+def test_a_payment_after_a_mismatch_does_not_pay_the_charge(book: ChargeBook) -> None:
+    charge = opened(book)
+    book.record_payment(charge.charge_id, paid(amount_centavos=100), now=LATER)
+
+    after, second, _ = book.record_payment(charge.charge_id, paid("01TX2"), now=LATER)
+
+    assert second.outcome == PAYMENT_DUPLICATE
+    assert after.status == STATUS_AMOUNT_MISMATCH
+
+
+def test_a_charge_expires_once_and_leaves_the_index(backend: Backend, book: ChargeBook) -> None:
+    charge = opened(book)
+
+    expired = book.expire(charge, now=LATER)
+
+    assert expired is not None
+    assert (expired.status, expired.closed_at) == (STATUS_EXPIRED, LATER)
+    assert expired.closing_transaction_id is None
+    assert book.get(charge.charge_id) == expired
+    assert not in_open_index(backend, charge.charge_id)
+    assert book.expire(charge, now=LATER) is None
+    assert book.expire(expired, now=LATER) is None
+
+
+def test_a_payment_of_an_expired_charge_is_late_and_never_pays_it(book: ChargeBook) -> None:
+    charge = opened(book)
+    expired = book.expire(charge, now=LATER)
+
+    after, recorded, first = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    assert first is True
+    assert recorded.outcome == PAYMENT_LATE
+    assert after == expired
+    assert after.status == STATUS_EXPIRED
+
+
+def test_a_charge_that_was_paid_cannot_be_expired(book: ChargeBook) -> None:
+    charge = opened(book)
+    after, _, _ = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    # The sweeper read the charge before the payment got in.
+    assert book.expire(charge, now=LATER) is None
+    assert book.get(charge.charge_id) == after
+
+
+def test_a_charge_that_changed_since_it_was_read_is_not_expired(book: ChargeBook) -> None:
+    charge = opened(book)
+    switched = book.save(charge, charge.adding(METHOD_PUSH, phone_last4="4567", now=NOW))
+
+    assert book.expire(charge, now=LATER) is None
+    assert book.get(charge.charge_id) == switched
+
+
+def test_a_failed_charge_can_still_be_paid(book: ChargeBook) -> None:
+    # Its only instrument had an unknown outcome, and the push reached the phone after all.
+    charge = started(method=METHOD_PUSH)
+    book.open(charge)
+    failed = book.save(charge, charge.not_created(1, FAILURE_OUTCOME_UNKNOWN))
+    assert failed.status == STATUS_FAILED
+
+    after, recorded, _ = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    assert recorded.outcome == PAYMENT_APPLIED
+    assert after.status == STATUS_PAID
+
+
+def test_a_closed_charge_takes_no_new_method(book: ChargeBook) -> None:
+    charge = opened(book)
+    book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    with pytest.raises(ChargeChangedError):
+        book.save(charge, charge.adding(METHOD_PUSH, phone_last4="4567", now=NOW))
+
+
+def test_a_payment_that_races_with_another_write_is_judged_against_what_won(
+    book: ChargeBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    charge = opened(book)
+    read = book.get
+    raced: list[str] = []
+
+    def expire_behind_its_back(charge_id: str) -> Charge | None:
+        found = read(charge_id)
+        if not raced and found is not None:
+            # Between the read and the write, the sweeper expires the charge.
+            raced.append("expired")
+            assert book.expire(found, now=LATER) is not None
+        return found
+
+    monkeypatch.setattr(book, "get", expire_behind_its_back)
+
+    after, recorded, first = book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    assert first is True
+    assert recorded.outcome == PAYMENT_LATE
+    assert after.status == STATUS_EXPIRED
+
+
+def test_a_payment_of_an_unknown_charge_is_refused(book: ChargeBook) -> None:
+    with pytest.raises(LookupError):
+        book.record_payment("ch_" + "0" * 32, paid(), now=LATER)
+
+
+def test_open_charges_are_listed_by_expiry_and_closed_ones_are_not(book: ChargeBook) -> None:
+    first = opened(book, order_id="1")
+    second = started(order_id="2")
+    book.open(second)
+    second = book.save(second, with_qr(second, expires_at=NOW + timedelta(minutes=10)))
+    third = opened(book, order_id="3")
+    book.expire(third, now=LATER)
+
+    assert book.open_charge_ids(limit=10) == [first.charge_id, second.charge_id]
+    assert book.open_charge_ids(limit=1) == [first.charge_id]
+
+
+def test_a_payment_holds_no_more_than_what_identifies_it(
+    backend: Backend, book: ChargeBook
+) -> None:
+    charge = opened(book)
+    book.record_payment(charge.charge_id, paid(), now=LATER)
+
+    [item] = [i for i in backend.items(f"CHARGE#{charge.charge_id}") if i["sk"]["S"] != "CHARGE"]
+
+    assert set(item) == {
+        "pk",
+        "sk",
+        "amount_centavos",
+        "outcome",
+        "recorded_at",
+        "paid_at",
+        "tracking_key",
+    }
+    assert item["sk"]["S"] == "PAYMENT#01TX1"

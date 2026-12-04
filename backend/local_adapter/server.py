@@ -55,6 +55,13 @@ class LocalLambdaContext:
         return max(0, int((self._deadline - time.monotonic()) * 1000))
 
 
+def local_context(function_name: str, *, timeout_seconds: float) -> LocalLambdaContext:
+    """A context for a function that is given more or less time than the default."""
+    return LocalLambdaContext(
+        function_name=function_name, _deadline=time.monotonic() + timeout_seconds
+    )
+
+
 def _message(status: HTTPStatus, text: str) -> HttpResponse:
     """An error body in the shape API Gateway itself uses."""
     return HttpResponse(
@@ -89,7 +96,8 @@ class LocalApi:
         self._deployment = deployment
         self._handlers: dict[str, LambdaHandler] = {}
 
-    def _handler_for(self, function: str) -> LambdaHandler:
+    def handler_for(self, function: str) -> LambdaHandler:
+        """The ``handler`` of a function of the deployment, imported on first use."""
         if function not in self._handlers:
             module = importlib.import_module(self._deployment.functions[function])
             self._handlers[function] = module.handler
@@ -108,7 +116,7 @@ class LocalApi:
                 return refusal
         context = LocalLambdaContext(function_name=route.function)
         try:
-            result = self._handler_for(route.function)(event, context)
+            result = self.handler_for(route.function)(event, context)
         except Exception:
             # A crashed function reaches the caller as a bare 500, exactly as in AWS.
             logger.exception("Function %s raised", route.function)
@@ -126,7 +134,7 @@ class LocalApi:
             # API Gateway does not even call the authorizer without its identity sources.
             return _message(HTTPStatus.UNAUTHORIZED, "Unauthorized")
         try:
-            decision = self._handler_for(authorizer.function)(
+            decision = self.handler_for(authorizer.function)(
                 build_authorizer_event(event, authorizer.identity_headers),
                 LocalLambdaContext(function_name=authorizer.function),
             )

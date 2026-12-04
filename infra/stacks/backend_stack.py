@@ -8,22 +8,45 @@ import jsii
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_apigateway as apigateway
 from aws_cdk import aws_apigatewayv2 as apigwv2
+from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_cloudwatch_actions as cloudwatch_actions
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as events_targets
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda_event_sources as event_sources
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
+from aws_cdk import aws_sqs as sqs
 from aws_cdk.aws_apigatewayv2_authorizers import HttpLambdaAuthorizer, HttpLambdaResponseType
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from constructs import Construct
 
-from stacks.backend_code import load_deployment
+from stacks.backend_code import DeploymentSpec, load_deployment
 from stacks.backend_function import BackendFunction
 from stacks.credentials_key import CredentialsKey
 
 # Functions that need longer than the default: they call Pey, within the Pey client's own
 # 15-second budget, and API Gateway gives up at 30. "charges" must outlive its call to Pey
-# to record what Pey answered: a POST to Pey is never sent twice.
-FUNCTION_TIMEOUTS = {"stores": Duration.seconds(29), "charges": Duration.seconds(29)}
+# to record what Pey answered: a POST to Pey is never sent twice. The last three sit behind
+# no API: they work through a batch, or through every open charge, one call after another.
+FUNCTION_TIMEOUTS = {
+    "stores": Duration.seconds(29),
+    "charges": Duration.seconds(29),
+    "confirmer": Duration.seconds(90),
+    "sweeper": Duration.seconds(90),
+    "notifier": Duration.seconds(75),
+}
+
+# How many batches of a queue are worked on at once. Confirming calls Pey with the store's
+# key, and Pey limits calls; notifying calls the stores, which are small WordPress sites.
+CONSUMER_CONCURRENCY = {"confirmer": 5, "notifier": 10}
+# A message nobody could deal with is kept this long for a person to look at.
+DEAD_LETTER_RETENTION = Duration.days(14)
+
+# Where the backend lists its open charges (`charges.py`): the index and its one partition.
+OPEN_CHARGES_INDEX = "gsi1"
+OPEN_CHARGES_PARTITION = "CHARGE#OPEN"
 
 # Requests per second allowed across the whole API, and the burst above it.
 THROTTLE_RATE_LIMIT = 50
@@ -211,8 +234,87 @@ class BackendStack(Stack):
                 authorizer=authorizers.get(route.auth),
             )
 
-        # --- What each function may do ---------------------------------------
+        self._add_queues(deployment)
+        self._add_schedules(deployment)
+        self._grant_functions(deployment)
+        self._add_outputs()
 
+    def _add_queues(self, deployment: DeploymentSpec) -> None:
+        """Each queue feeds one function, a batch at a time.
+
+        The function reports which messages of a batch failed, and those alone come back;
+        after `max_receives` tries a message moves to the dead-letter queue, and a message
+        there raises an alarm.
+        """
+        self.queues: dict[str, sqs.Queue] = {}
+        self.dead_letter_queues: dict[str, sqs.Queue] = {}
+        for name, spec in deployment.queues.items():
+            consumer = self.functions[spec.consumer]
+            title = name.title().replace("_", "")
+            dead_letters = sqs.Queue(
+                self,
+                f"{title}DeadLetters",
+                retention_period=DEAD_LETTER_RETENTION,
+                encryption=sqs.QueueEncryption.SQS_MANAGED,
+                enforce_ssl=True,
+            )
+            queue = sqs.Queue(
+                self,
+                f"{title}Queue",
+                # Only when a function dies mid-batch: a failure it reports sets its own
+                # delay. AWS asks for six times the consumer's timeout.
+                visibility_timeout=Duration.seconds(
+                    6 * FUNCTION_TIMEOUTS[spec.consumer].to_seconds()
+                ),
+                dead_letter_queue=sqs.DeadLetterQueue(
+                    queue=dead_letters, max_receive_count=spec.max_receives
+                ),
+                encryption=sqs.QueueEncryption.SQS_MANAGED,
+                enforce_ssl=True,
+            )
+            # Grants the consumer what polling needs: receive, delete, change visibility.
+            consumer.function.add_event_source(
+                event_sources.SqsEventSource(
+                    queue,
+                    batch_size=spec.batch_size,
+                    report_batch_item_failures=True,
+                    max_concurrency=CONSUMER_CONCURRENCY[spec.consumer],
+                )
+            )
+            consumer.function.add_environment(f"QUEUE_URL_{name.upper()}", queue.queue_url)
+            alarm = cloudwatch.Alarm(
+                self,
+                f"{title}DeadLettersAlarm",
+                alarm_description=(
+                    f"A message of the {name} queue could not be dealt with and was set aside."
+                ),
+                metric=dead_letters.metric_approximate_number_of_messages_visible(
+                    period=Duration.minutes(1), statistic="Maximum"
+                ),
+                threshold=0,
+                evaluation_periods=1,
+                comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+            )
+            alarm.add_alarm_action(cloudwatch_actions.SnsAction(self.alarm_topic))
+            self.queues[name] = queue
+            self.dead_letter_queues[name] = dead_letters
+
+    def _add_schedules(self, deployment: DeploymentSpec) -> None:
+        for name, minutes in deployment.schedules.items():
+            scheduled = self.functions[name].function
+            # A run that fails is not repeated: the next one is a minute away.
+            scheduled.configure_async_invoke(retry_attempts=0)
+            events.Rule(
+                self,
+                f"{name.title().replace('_', '')}Schedule",
+                description=f"Runs the {name} function every {minutes} minute(s)",
+                schedule=events.Schedule.rate(Duration.minutes(minutes)),
+                targets=[events_targets.LambdaFunction(scheduled, retry_attempts=0)],
+            )
+
+    def _grant_functions(self, deployment: DeploymentSpec) -> None:
+        """What each function may do: its item families, its credentials, its queues."""
         # The authorizer reads a store and its signing secret, and records request ids.
         authorizer = self.functions["authorizer"]
         self._allow_items(authorizer, ["dynamodb:GetItem"], ["STORE#*"])
@@ -239,8 +341,45 @@ class BackendStack(Stack):
         self._allow_items(charges, ["dynamodb:UpdateItem"], ["CHARGE#*"])
         self.credentials_key.allow(charges, decrypt=["pey_api_key"])
 
-        # --- Outputs ---------------------------------------------------------
+        # Receives Pey's webhooks: reads the store, checks the signature with the store's
+        # Pey webhook secret, records the delivery and queues the question for the confirmer.
+        webhooks = self.functions["pey_webhooks"]
+        self._allow_items(webhooks, ["dynamodb:GetItem"], ["STORE#*", "WEBHOOK#*"])
+        self._allow_items(webhooks, ["dynamodb:PutItem", "dynamodb:UpdateItem"], ["WEBHOOK#*"])
+        self.credentials_key.allow(webhooks, decrypt=["pey_webhook_secret"])
+        self._allow_sending(webhooks, "confirmations")
 
+        # The two functions that ask Pey whether a charge was paid, with the store's key:
+        # one because a webhook said so, the other because time passed. Both record payments
+        # next to the charge, close it, and queue what the store has to hear.
+        for name in ("confirmer", "sweeper"):
+            asker = self.functions[name]
+            self._allow_items(asker, ["dynamodb:GetItem"], ["STORE#*", "CHARGE#*"])
+            self._allow_items(
+                asker,
+                ["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+                ["CHARGE#*"],
+            )
+            self.credentials_key.allow(asker, decrypt=["pey_api_key"])
+            self._allow_sending(asker, "notifications")
+        # The sweeper alone lists the open charges, through the index made for it.
+        self.functions["sweeper"].role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:Query"],
+                resources=[f"{self.table.table_arn}/index/{OPEN_CHARGES_INDEX}"],
+                conditions={
+                    "ForAllValues:StringLike": {"dynamodb:LeadingKeys": [OPEN_CHARGES_PARTITION]}
+                },
+            )
+        )
+
+        # Tells a store what happened: reads where the store is and signs with its
+        # notify secret. It touches no charge and no Pey credential.
+        notifier = self.functions["notifier"]
+        self._allow_items(notifier, ["dynamodb:GetItem"], ["STORE#*"])
+        self.credentials_key.allow(notifier, decrypt=["notify_secret"])
+
+    def _add_outputs(self) -> None:
         CfnOutput(
             self,
             "ApiUrl",
@@ -265,6 +404,21 @@ class BackendStack(Stack):
             value=self.alarm_topic.topic_arn,
             description="Subscribe to this SNS topic to be notified of alarms",
         )
+        for name, dead_letters in self.dead_letter_queues.items():
+            CfnOutput(
+                self,
+                f"{name.title().replace('_', '')}DeadLettersUrl",
+                value=dead_letters.queue_url,
+                description=f"Where messages of the {name} queue end when nothing could be done",
+            )
+
+    def _allow_sending(self, function: BackendFunction, queue_name: str) -> None:
+        """Let a function put messages on a queue, and tell it where the queue is."""
+        queue = self.queues[queue_name]
+        function.role.add_to_policy(
+            iam.PolicyStatement(actions=["sqs:SendMessage"], resources=[queue.queue_arn])
+        )
+        function.function.add_environment(f"QUEUE_URL_{queue_name.upper()}", queue.queue_url)
 
     def _allow_items(
         self, function: BackendFunction, actions: list[str], partitions: list[str]
