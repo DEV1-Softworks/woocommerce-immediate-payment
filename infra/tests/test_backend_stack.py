@@ -132,6 +132,7 @@ def test_the_key_policy_names_exactly_the_functions_that_need_the_key(template: 
         "BreakGlassDecrypts",
         "AuthorizerDecrypts",
         "StoresEncrypts",
+        "ChargesDecrypts",
     }
     assert sorted(statements["AccountAdministersTheKey"]["Action"]) == sorted(ADMIN_ACTIONS)
 
@@ -145,6 +146,20 @@ def test_the_authorizer_decrypts_the_store_secret_and_nothing_else(template: Tem
     }
     assert statement["Condition"]["StringEquals"] == {
         "kms:EncryptionContext:purpose": ["store_secret"]
+    }
+
+
+def test_the_charges_function_decrypts_the_pey_api_key_and_nothing_else(
+    template: Template,
+) -> None:
+    statement = key_statements(template)["ChargesDecrypts"]
+
+    assert statement["Action"] == "kms:Decrypt"
+    assert statement["Principal"] == {
+        "AWS": {"Fn::GetAtt": [function_role(template, "charges"), "Arn"]}
+    }
+    assert statement["Condition"]["StringEquals"] == {
+        "kms:EncryptionContext:purpose": ["pey_api_key"]
     }
 
 
@@ -337,6 +352,7 @@ def test_function_environment_holds_names_of_resources_and_no_secrets(
         "status": powertools,
         "authorizer": powertools | {"TABLE_NAME", "CREDENTIALS_KEY_ID"},
         "stores": powertools | {"TABLE_NAME", "CREDENTIALS_KEY_ID"},
+        "charges": powertools | {"TABLE_NAME", "CREDENTIALS_KEY_ID"},
     }
     table_name = stack.resolve(stack.table.table_name)
     key_arn = stack.resolve(stack.credentials_key.key.key_arn)
@@ -393,6 +409,16 @@ def test_each_function_reaches_only_its_own_item_families(template: Template) ->
     }
 
 
+def test_the_charges_function_writes_orders_and_charges_and_only_reads_stores(
+    template: Template,
+) -> None:
+    assert table_permissions(template, "charges") == {
+        "dynamodb:GetItem": ["STORE#*", "ORDER#*", "CHARGE#*"],
+        "dynamodb:PutItem": ["ORDER#*", "CHARGE#*"],
+        "dynamodb:UpdateItem": ["CHARGE#*"],
+    }
+
+
 def test_no_role_has_a_managed_policy_a_wildcard_resource_or_a_scan(template: Template) -> None:
     for role in template.find_resources("AWS::IAM::Role").values():
         assert "ManagedPolicyArns" not in role["Properties"]
@@ -417,7 +443,7 @@ def test_the_stores_function_has_time_to_ask_pey(template: Template) -> None:
     }
 
     # Under API Gateway's 30 seconds, over the Pey client's 15.
-    assert timeouts == {"status": 10, "authorizer": 10, "stores": 29}
+    assert timeouts == {"status": 10, "authorizer": 10, "stores": 29, "charges": 29}
 
 
 def test_log_groups_expire(template: Template) -> None:
