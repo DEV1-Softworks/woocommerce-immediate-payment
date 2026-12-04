@@ -10,8 +10,10 @@
 		"dealerdirect/phpcodesniffer-composer-installer": "^1.2",
 		"php-parallel-lint/php-parallel-lint": "^1.4",
 		"php-stubs/woocommerce-stubs": "^11.3",
+		"php-stubs/wp-cli-stubs": "^2.12",
 		"phpstan/extension-installer": "^1.4",
 		"phpstan/phpstan": "^2.3",
+		"phpunit/phpunit": "^11.5",
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"wp-coding-standards/wpcs": "^3.4"
 	},
@@ -29,12 +31,14 @@
 		"lint": "parallel-lint --exclude vendor --exclude vendor-prefixed --exclude node_modules .",
 		"phpcs": "phpcs",
 		"phpcbf": "phpcbf",
-		"phpstan": "phpstan analyse --memory-limit=1G --no-progress"
+		"phpstan": "phpstan analyse --memory-limit=1G --no-progress",
+		"test": "phpunit"
 	},
 	"scripts-descriptions": {
 		"lint": "Check every PHP file for syntax errors.",
 		"phpcs": "Check the code against the WordPress Coding Standards.",
 		"phpcbf": "Fix the coding-standard violations that can be fixed automatically.",
-		"phpstan": "Run static analysis (level 8) with the WordPress and WooCommerce stubs."
+		"phpstan": "Run static analysis (level 8) with the WordPress and WooCommerce stubs.",
+		"test": "Run the unit tests, which need no WordPress."
 	}
 }
