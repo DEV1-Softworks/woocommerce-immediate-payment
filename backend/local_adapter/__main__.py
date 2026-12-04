@@ -62,6 +62,9 @@ def _once_reachable[T](action: Callable[[], T]) -> T:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("botocore").setLevel(logging.WARNING)
+    # httpx logs one line per request, also for the ones the fake Pey answers in-process:
+    # they would read as calls to api.pey.mx that never left the container.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     table_name = os.environ.get("TABLE_NAME")
     if table_name:

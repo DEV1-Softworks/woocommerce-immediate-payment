@@ -14,8 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
-from cobro_inmediato.deployment import Deployment
-from local_adapter.events import HttpRequest, build_event, match_route
+from cobro_inmediato.deployment import AUTH_NONE, Deployment, Route
+from local_adapter.events import HttpRequest, build_authorizer_event, build_event, match_route
 
 logger = logging.getLogger("local_adapter")
 
@@ -102,6 +102,10 @@ class LocalApi:
         route, path_parameters = match
 
         event = build_event(request, route, path_parameters, datetime.now(UTC))
+        if route.auth != AUTH_NONE:
+            refusal = self._authorize(route, event)
+            if refusal is not None:
+                return refusal
         context = LocalLambdaContext(function_name=route.function)
         try:
             result = self._handler_for(route.function)(event, context)
@@ -110,6 +114,29 @@ class LocalApi:
             logger.exception("Function %s raised", route.function)
             return _message(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal Server Error")
         return _to_response(result)
+
+    def _authorize(self, route: Route, event: dict[str, Any]) -> HttpResponse | None:
+        """Run the route's Lambda authorizer as API Gateway would. ``None`` lets the request in.
+
+        On success the authorizer's context is added to the event, where the function
+        finds it under ``requestContext.authorizer.lambda``.
+        """
+        authorizer = self._deployment.authorizers[route.auth]
+        if not all(event["headers"].get(name) for name in authorizer.identity_headers):
+            # API Gateway does not even call the authorizer without its identity sources.
+            return _message(HTTPStatus.UNAUTHORIZED, "Unauthorized")
+        try:
+            decision = self._handler_for(authorizer.function)(
+                build_authorizer_event(event, authorizer.identity_headers),
+                LocalLambdaContext(function_name=authorizer.function),
+            )
+        except Exception:
+            logger.exception("Authorizer %s raised", authorizer.function)
+            return _message(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal Server Error")
+        if not isinstance(decision, dict) or decision.get("isAuthorized") is not True:
+            return _message(HTTPStatus.FORBIDDEN, "Forbidden")
+        event["requestContext"]["authorizer"] = {"lambda": dict(decision.get("context") or {})}
+        return None
 
 
 class _RequestHandler(BaseHTTPRequestHandler):

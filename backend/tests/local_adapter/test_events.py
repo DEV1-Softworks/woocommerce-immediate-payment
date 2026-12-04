@@ -77,7 +77,13 @@ def test_headers_are_lowercased_and_repeats_joined() -> None:
         NOW,
     )
 
-    assert event["headers"] == {"webhook-id": "msg_1", "x-thing": "a,b"}
+    assert event["headers"] == {
+        "webhook-id": "msg_1",
+        "x-thing": "a,b",
+        # Added by API Gateway itself, and so by the adapter.
+        "x-forwarded-proto": "http",
+        "x-forwarded-for": "203.0.113.7",
+    }
 
 
 def test_cookies_move_out_of_the_headers() -> None:
