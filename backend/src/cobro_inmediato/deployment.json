@@ -20,6 +20,9 @@
     },
     "stores": {
       "module": "cobro_inmediato.handlers.stores"
+    },
+    "charges": {
+      "module": "cobro_inmediato.handlers.charges"
     }
   },
   "authorizers": {
@@ -63,6 +66,24 @@
       "method": "PUT",
       "path": "/v1/stores/{store_id}/pey-credentials",
       "function": "stores",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/charges",
+      "function": "charges",
+      "auth": "store"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/charges/{charge_id}",
+      "function": "charges",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/charges/{charge_id}/switch-method",
+      "function": "charges",
       "auth": "store"
     }
   ],
