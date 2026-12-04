@@ -304,6 +304,68 @@ final class OrderChargesTest extends TestCase {
 		self::assertSame( COBRO_INMEDIATO_TEST_CHARGE_ID, $order->meta[ OrderCharges::META_CHARGE_ID ] );
 	}
 
+	public function test_a_note_with_the_same_key_is_written_once(): void {
+		$order = new WC_Order();
+
+		self::assertTrue( self::charges()->note_once( $order, 'ch_x.extra_payment.A', 'A second payment arrived.' ) );
+		self::assertTrue( self::charges()->note_once( $order, 'ch_x.extra_payment.A', 'A second payment arrived.' ) );
+		self::assertTrue( self::charges()->note_once( $order, 'ch_x.extra_payment.B', 'And a third.' ) );
+
+		self::assertSame( array( 'A second payment arrived.', 'And a third.' ), $order->notes );
+		self::assertSame( array( 'ch_x.extra_payment.A', 'ch_x.extra_payment.B' ), $order->meta[ OrderCharges::META_NOTED ] );
+		self::assertSame( array(), $order->transitions );
+	}
+
+	public function test_a_note_another_request_just_wrote_is_not_written_again(): void {
+		$order                   = new WC_Order();
+		$order->meta_in_database = array( OrderCharges::META_NOTED => array( 'ch_x.extra_payment.A' ) );
+
+		self::assertTrue( self::charges()->note_once( $order, 'ch_x.extra_payment.A', 'A second payment arrived.' ) );
+
+		self::assertSame( array(), $order->notes );
+	}
+
+	public function test_a_note_is_not_written_while_another_request_holds_the_order(): void {
+		FakeWordPress::$locks = array( '0' );
+		$order                = new WC_Order();
+
+		self::assertFalse( self::charges()->note_once( $order, 'ch_x.extra_payment.A', 'A second payment arrived.' ) );
+
+		self::assertSame( array(), $order->notes );
+		self::assertSame( array(), $order->meta );
+	}
+
+	public function test_an_order_remembers_a_limited_number_of_notes(): void {
+		$order = new WC_Order();
+
+		foreach ( range( 1, 60 ) as $number ) {
+			self::charges()->note_once( $order, 'key-' . $number, 'Note ' . $number );
+		}
+
+		self::assertCount( 50, $order->meta[ OrderCharges::META_NOTED ] );
+		self::assertContains( 'key-60', $order->meta[ OrderCharges::META_NOTED ] );
+		self::assertNotContains( 'key-1', $order->meta[ OrderCharges::META_NOTED ] );
+	}
+
+	public function test_an_order_awaits_its_charge_until_the_charge_ends_or_a_while_after_it_ran_out(): void {
+		$expires = (int) strtotime( '2026-12-04T18:06:00+00:00' );
+		$order   = new WC_Order();
+		self::assertFalse( OrderCharges::awaits_its_charge( $order, $expires - 60 ), 'No charge, nothing to wait for.' );
+
+		$order->meta[ OrderCharges::META_CHARGE_ID ]  = COBRO_INMEDIATO_TEST_CHARGE_ID;
+		$order->meta[ OrderCharges::META_EXPIRES_AT ] = '2026-12-04T18:06:00+00:00';
+		self::assertTrue( OrderCharges::awaits_its_charge( $order, $expires - 60 ) );
+		self::assertTrue( OrderCharges::awaits_its_charge( $order, $expires + OrderCharges::GRACE_AFTER_EXPIRY - 1 ) );
+		self::assertFalse( OrderCharges::awaits_its_charge( $order, $expires + OrderCharges::GRACE_AFTER_EXPIRY ) );
+
+		$order->meta[ OrderCharges::META_APPLIED ] = 'expired';
+		self::assertFalse( OrderCharges::awaits_its_charge( $order, $expires - 60 ) );
+
+		unset( $order->meta[ OrderCharges::META_APPLIED ] );
+		$order->meta[ OrderCharges::META_EXPIRES_AT ] = 'not a date';
+		self::assertFalse( OrderCharges::awaits_its_charge( $order, $expires - 60 ) );
+	}
+
 	public function test_an_open_charge_only_updates_what_the_order_remembers(): void {
 		$order = new WC_Order();
 

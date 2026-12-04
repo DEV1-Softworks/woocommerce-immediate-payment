@@ -76,11 +76,12 @@ final class Client {
 	/**
 	 * A charge as it stands.
 	 *
-	 * @param string $charge_id The backend's id of the charge.
+	 * @param string   $charge_id The backend's id of the charge.
+	 * @param int|null $timeout   Seconds to wait, for a caller that has less time than usual.
 	 * @throws BackendException When the backend refuses or cannot be reached.
 	 */
-	public function get_charge( string $charge_id ): Charge {
-		return Charge::from_array( $this->signed( 'GET', '/v1/charges/' . rawurlencode( $charge_id ), null, self::TIMEOUT_READ ) );
+	public function get_charge( string $charge_id, ?int $timeout = null ): Charge {
+		return Charge::from_array( $this->signed( 'GET', '/v1/charges/' . rawurlencode( $charge_id ), null, $timeout ?? self::TIMEOUT_READ ) );
 	}
 
 	/**
