@@ -29,7 +29,9 @@ live in `docs/known-gaps.md`.
   Send `hasTip: false` and `isMultiplePayments: false`.
 - `GET /transaction/{id}` → `status` is only `PENDING` or `PAID`. `amount` is the total
   including tip and fee: compare `amountBreakdown.base` with the charge. `payableType` is
-  `API_CODI_QR`, `API_CODI_PN` or `PAYMENT_LINK`, and `payableId` names the paid resource.
+  `API_CODI_QR`, `API_CODI_PN` or `PAYMENT_LINK`, and `payableId` names the paid resource
+  (which id it holds is undocumented: a QR payment is checked against
+  `GET /transaction/codi/qr/{id}` when `payableId` is not the QR's id).
   404 when the transaction belongs to another API key.
 - `GET /transaction/api-key` lists the key's transactions, 80 per page. We use it to validate
   a key at connect time; its response holds payer CLABEs and must never be logged.
@@ -47,7 +49,9 @@ live in `docs/known-gaps.md`.
   saves the URL in Pey, then enters the API key and the revealed secret; one connect request
   carries code, key and secret. Never split the credentials across requests, and never
   add an endpoint that tells whether an onboarding code is valid before connect.
-- Signed with Standard Webhooks. `webhook-id` is the dedup key.
+- Signed with Standard Webhooks. `webhook-id` is the dedup key. The docs do not name
+  `webhook-timestamp`; we require it, as the standard does (`docs/known-gaps.md`, gap 14).
+- The payload is only a hint: take the event type and the id to ask Pey about, nothing else.
 - `codi.qr.payment_received`: `amount`, `codiQrId`, `transactionId`, `concept`, `numRef`,
   `datePaid`, `apiKeyId`, `metadata`. One event per payment of the QR.
 - `codi.pn.payment_received`: the same without `codiQrId`. Match it through `transactionId`,
