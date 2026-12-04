@@ -10,6 +10,9 @@ paths:
 - `make lint-plugin` must pass: syntax lint, PHPCS with the WordPress standard
   (`phpcs.xml.dist`), PHPStan level 8 with WordPress and WooCommerce stubs. CI also runs
   WordPress Plugin Check in strict mode on the output of `make plugin-dist`, so warnings fail.
+- `make test-plugin` runs PHPUnit without WordPress: `tests/fakes/` stands in for the few
+  functions the plugin calls. Add a fake only for a function the code under test calls, and
+  keep logic out of classes that cannot be tested that way (`Gateway`, `BlocksPayment`).
 - Every PHP file starts with `declare( strict_types=1 );` and an `ABSPATH` guard.
 - Classes go in `src/` under the `CobroInmediato\` namespace, PSR-4 (file named after the
   class). Globals are prefixed `cobro_inmediato_` / `COBRO_INMEDIATO_`.
@@ -22,6 +25,14 @@ paths:
 - The plugin talks only to the backend, server-side with `wp_remote_*`, signing each request
   with `store_secret`. The browser never sees the backend URL or any secret; it polls the
   plugin's own REST proxy, which requires the order key.
+- Every backend call goes through `Backend\Client`, obtained from `Connection::current()`.
+  It throws `BackendException` with the backend's error code and never retries. Build the
+  exception with its named constructors (`BackendException::invalid_response()`): PHPCS and
+  Plugin Check reject `throw new X( $value )` as unescaped output. Mark secrets
+  `#[\SensitiveParameter]`, and never put a request value in an exception or a log line.
+- An order changes because of a charge only in `OrderCharges::apply()`, which applies each
+  final status once and only to an order still awaiting payment (`docs/plugin.md`). Check
+  that a charge is the order's (`order_id`, `order_key_hash`) before applying it.
 - One WooCommerce order has one charge (`docs/charges.md`): store its `charge_id` in order
   meta and ask for it again with the same amount instead of creating another. A charge that
   expired is final: cancel the order and send the buyer back to checkout; never reuse the
@@ -35,8 +46,9 @@ paths:
 - The payment link method is off by default and has its own setting, whose description
   says that a link can be paid by card and can still be paid after the order was cancelled.
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,
-  otherwise from options with autoload off. Never render them again after saving. The Pey API
-  key and Pey webhook secret pass through the connect request only and are never persisted.
+  otherwise from the `cobro_inmediato_connection` option (autoload off), both through
+  `Connection`. Never render them again after saving. The Pey API key and Pey webhook secret
+  pass through `Connection::establish()` only and are never persisted.
 - Capability check (`manage_woocommerce`) and nonce on every admin action. Escape output
   late, sanitize input early.
 - Development-only files must be listed in `.distignore`.

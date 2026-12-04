@@ -31,10 +31,11 @@ setup-plugin: ## Install the plugin's Composer dependencies
 
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp restart-backend onboarding-code smoke
+.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
 	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
+	bash docker/connect-store.sh
 
 down: ## Stop the local store and keep its data
 	$(COMPOSE) --profile tools down --remove-orphans
@@ -50,6 +51,9 @@ restart-backend: ## Restart the local backend to pick up edited Python code
 
 onboarding-code: ## Issue an onboarding code in the local backend (STORE=st_... to reconnect a store)
 	$(COMPOSE) exec -T backend python scripts/issue_onboarding_code.py $(if $(STORE),--store-id $(STORE))
+
+connect-store: ## Connect the local store to the local backend, if it is not (fake Pey only)
+	bash docker/connect-store.sh
 
 smoke: ## Check that the running local store and backend are set up as expected
 	bash docker/smoke.sh
@@ -70,7 +74,7 @@ lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the p
 
 lint-docker: ## Validate the Compose file and shellcheck the dev environment scripts
 	$(COMPOSE) config --quiet
-	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/wordpress/bootstrap.sh
+	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/wordpress/bootstrap.sh
 
 fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 	cd backend && uv run ruff check --fix . && uv run ruff format .
@@ -79,14 +83,17 @@ fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 
 # --- Tests -------------------------------------------------------------------
 
-.PHONY: test test-backend test-infra pey-spec-diff
-test: test-backend test-infra ## Run every unit test suite
+.PHONY: test test-backend test-infra test-plugin pey-spec-diff
+test: test-backend test-infra test-plugin ## Run every unit test suite
 
 test-backend: ## Backend unit tests
 	cd backend && uv run pytest
 
 test-infra: ## CDK synthesis tests
 	cd infra && uv run pytest
+
+test-plugin: ## Plugin unit tests (PHPUnit, no WordPress needed)
+	cd $(PLUGIN_DIR) && composer test
 
 PEY_SPEC_URL      := https://docs.pey.mx/openapi.json
 PEY_SPEC_SNAPSHOT := backend/tests/contract/pey-openapi.json
