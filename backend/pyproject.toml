@@ -8,6 +8,7 @@ dependencies = [
     "aws-lambda-powertools>=3",
     "boto3>=1.40",
     "httpx>=0.28",
+    "standardwebhooks>=1.4.1",
 ]
 
 [dependency-groups]
@@ -32,7 +33,7 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 mypy_path = "src:."
 explicit_package_bases = true
-files = ["src", "local_adapter", "tests"]
+files = ["src", "local_adapter", "scripts", "tests"]
 
 [tool.pytest.ini_options]
 minversion = "9.0"
