@@ -23,7 +23,9 @@ paths:
   `self.credentials_key.allow(function, encrypt=[...], decrypt=[...])` in `BackendStack`,
   with purposes from `deployment.json`. Give each function the least it needs. Never use
   `key.grant*`, never add a `kms:` statement to a role, and never widen `ADMIN_ACTIONS`
-  with a cryptographic action or `kms:CreateGrant`.
+  with a cryptographic action or `kms:CreateGrant`. The break-glass role is for people:
+  decrypt-only, announced on the alarm topic. Do not give it more, and do not let a
+  function or a pipeline assume it. `-c breakGlassPrincipals=<arn>,<arn>` names who may.
 - `cdk synth` bundles in an arm64 Docker container (emulated on x86). Template tests skip
   bundling through `TEST_CONTEXT` in `tests/support.py`; reuse it in new tests.
 - The table and the KMS key are retained on stack deletion unless `-c retainData=false`.

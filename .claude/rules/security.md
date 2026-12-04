@@ -24,6 +24,7 @@ These apply to every change in every component.
 7. **Least privilege.** One IAM role per Lambda with only the actions and resources it needs.
    The KMS key policy names only the functions that encrypt or decrypt, per purpose, and
    gives the account no cryptographic action. No function role carries a `kms:` statement.
+   People decrypt only through the break-glass role, whose every use notifies the alarm topic.
 8. **Supply chain and repo.** `.env*` is gitignored, gitleaks runs in CI, every GitHub Action
    is pinned to a commit SHA, and dependencies are installed from lock files. The repository
    is public: treat anything committed as published.
