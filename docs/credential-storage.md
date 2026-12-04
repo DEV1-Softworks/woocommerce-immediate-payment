@@ -50,6 +50,9 @@ The KMS key policy (`infra/stacks/credentials_key.py`) decides, and nothing else
   statement per action, limited to the purposes it handles and to the encryption context
   above. A function that verifies Pey webhooks can be allowed to decrypt webhook secrets
   without being able to decrypt API keys.
+- **The break-glass role** may decrypt, and do nothing else with the key. It exists for a
+  person who has to read a credential by hand during an incident; see
+  [Breaking glass](#breaking-glass).
 - `kms:CreateGrant` is given to nobody, so access cannot be handed on through grants.
 
 Right now the policy names no function: the endpoints that store and use credentials arrive
@@ -62,6 +65,56 @@ All three are administrative actions that CloudTrail records; keep the permissio
 `kms:PutKeyPolicy`, `lambda:UpdateFunctionCode` and `iam:PassRole` for the deployment role
 only, and alert on `PutKeyPolicy` for this key.
 
+## Breaking glass
+
+Nobody can decrypt a credential with their everyday identity, administrators included. When
+a person has to (a store disputes which key it connected, a migration, an investigation),
+they assume the break-glass role. Its ARN is the stack output `BreakGlassRoleArn`.
+
+The role can do two things: `kms:Decrypt` with this key, under the same encryption context
+as the backend, and `dynamodb:GetItem` on the items of the stores, to fetch the ciphertext.
+It cannot encrypt, write, or change anything. A session lasts one hour at most.
+
+**Who can assume it.** By default, any IAM principal of the account whose own policy allows
+`sts:AssumeRole` on it, which includes every administrator. To name the people instead,
+deploy with their IAM user or role ARNs:
+
+```sh
+cdk deploy -c breakGlassPrincipals=arn:aws:iam::<account>:role/<on-call>,arn:aws:iam::<account>:user/<lead>
+```
+
+**Every use is announced.** Assuming the role, and each decryption with it, publishes a
+message to the alarm topic (stack output `AlarmTopicArn`) saying who did it, from where and
+when. This relies on CloudTrail: the account needs a trail that records management events
+in the stack's region. Without one, the role still works and nothing is announced, so check
+this before relying on it. If the message arrives and nobody did it on purpose, treat every
+store's Pey credentials as exposed: have the stores create new API keys in Pey and connect
+again.
+
+**Procedure** (AWS CLI v2):
+
+```sh
+# 1. Assume the role. Put your name and the ticket in the session name: it is what
+#    CloudTrail and the notification show.
+aws sts assume-role --role-arn <BreakGlassRoleArn> \
+  --role-session-name <your-name>-<ticket> --duration-seconds 900
+# Export the AccessKeyId, SecretAccessKey and SessionToken it returns.
+
+# 2. Fetch the ciphertext of the store's credential.
+CIPHERTEXT=$(aws dynamodb get-item --table-name <TableName> --consistent-read \
+  --key '{"pk":{"S":"STORE#<store_id>"},"sk":{"S":"CREDENTIAL#pey_api_key"}}' \
+  --query Item.ciphertext.B --output text)
+
+# 3. Decrypt it. The encryption context must name the same store and purpose.
+aws kms decrypt --key-id alias/<stack name>/store-credentials \
+  --ciphertext-blob "$CIPHERTEXT" \
+  --encryption-context store_id=<store_id>,purpose=pey_api_key \
+  --query Plaintext --output text | base64 --decode
+```
+
+Step 3 prints the credential on your terminal. Do it on a machine you trust, do not paste
+it into a ticket or a chat, and close the session when you are done.
+
 ## Operating the key
 
 - **Rotation** is automatic and yearly. KMS keeps the old key material, so existing
@@ -72,10 +125,10 @@ only, and alert on `PutKeyPolicy` for this key.
 - **Disabling the key** stops all charges and webhook confirmations until it is enabled
   again. Nothing is lost.
 - **Auditing:** in CloudTrail, filter the `Decrypt` events of this key. Each one shows the
-  function's role and the encryption context, that is, which store's which credential was
-  read and when.
+  role that called (a function's, or the break-glass role with the person's session name)
+  and the encryption context, that is, which store's which credential was read and when.
 - **Cost:** one customer managed key (about 1 USD per month) plus the API calls, at 0.03 USD
-  per 10,000 requests.
+  per 10,000 requests. The break-glass role and its notification rule cost nothing.
 
 ## What the backend does when it cannot read a credential
 
