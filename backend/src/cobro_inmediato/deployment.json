@@ -23,6 +23,18 @@
     },
     "charges": {
       "module": "cobro_inmediato.handlers.charges"
+    },
+    "pey_webhooks": {
+      "module": "cobro_inmediato.handlers.pey_webhooks"
+    },
+    "confirmer": {
+      "module": "cobro_inmediato.handlers.confirmer"
+    },
+    "sweeper": {
+      "module": "cobro_inmediato.handlers.sweeper"
+    },
+    "notifier": {
+      "module": "cobro_inmediato.handlers.notifier"
     }
   },
   "authorizers": {
@@ -85,8 +97,31 @@
       "path": "/v1/charges/{charge_id}/switch-method",
       "function": "charges",
       "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/pey/webhooks/{store_id}",
+      "function": "pey_webhooks",
+      "auth": "none"
     }
   ],
+  "queues": {
+    "confirmations": {
+      "consumer": "confirmer",
+      "batch_size": 5,
+      "max_receives": 8
+    },
+    "notifications": {
+      "consumer": "notifier",
+      "batch_size": 5,
+      "max_receives": 12
+    }
+  },
+  "schedules": {
+    "sweeper": {
+      "every_minutes": 1
+    }
+  },
   "credential_purposes": [
     "pey_api_key",
     "pey_webhook_secret",
