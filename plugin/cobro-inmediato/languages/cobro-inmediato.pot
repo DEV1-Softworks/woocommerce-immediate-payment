@@ -1,0 +1,559 @@
+# Copyright (C) 2026 DEV1 Softworks
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: \n"
+"Last-Translator: \n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-04T23:34:09+00:00\n"
+"Project-Id-Version: Cobro Inmediato for WooCommerce 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/DEV1-Softworks/woocommerce-immediate-payment/issues\n"
+"X-Domain: cobro-inmediato\n"
+"X-Generator: WP-CLI 3.0.1\n"
+
+#. Plugin Name of the plugin
+msgid "Cobro Inmediato for WooCommerce"
+msgstr ""
+
+#. Description of the plugin
+msgid "Instant CoDi payments for WooCommerce, powered by the Pey API. Not affiliated with Pey or Banco de México."
+msgstr ""
+
+#. Author of the plugin
+msgid "DEV1 Softworks"
+msgstr ""
+
+msgid "The store is connected. Check below that the webhook URL is the one you saved in the Pey portal, then enable the payment method."
+msgstr ""
+
+msgid "This store is not connected."
+msgstr ""
+
+msgid "The backend now uses the Pey credentials you entered."
+msgstr ""
+
+msgid "The connection was forgotten, and the payment method is no longer offered at checkout. The store still exists at the backend: to connect again, ask your operator for a new onboarding code for this store."
+msgstr ""
+
+msgid "The backend did not accept the onboarding code. A code works once and expires: ask your operator for a new one."
+msgstr ""
+
+msgid "Pey did not accept the API key. Copy it again from the Pey portal and try once more: your onboarding code is still good."
+msgstr ""
+
+msgid "Pey did not answer. Try again in a few minutes: your onboarding code is still good."
+msgstr ""
+
+msgid "The backend did not accept one of the values. The webhook secret is the one Pey shows after you save the webhook URL (it starts with whsec_), and the address of this store must be https."
+msgstr ""
+
+msgid "The backend could not be reached or did not answer in time. Check the backend URL and try again. If the code is then refused, the first attempt did connect the store: ask your operator for a new code for it."
+msgstr ""
+
+#. translators: 1: an error code, 2: an HTTP status.
+#, php-format
+msgid "The backend did not connect the store (%1$s, HTTP %2$d). Check the backend URL with your operator."
+msgstr ""
+
+msgid "Pey did not accept the API key. Nothing was changed."
+msgstr ""
+
+msgid "Pey did not answer, so the key could not be checked. Nothing was changed. Try again in a few minutes."
+msgstr ""
+
+msgid "The backend did not accept one of the values. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed."
+msgstr ""
+
+msgid "The backend no longer accepts this store. Connect it again with a new onboarding code issued for it."
+msgstr ""
+
+msgid "The backend could not be reached or did not answer in time. Try again, and enter both values again: it is not known whether they were replaced."
+msgstr ""
+
+#. translators: 1: an error code, 2: an HTTP status.
+#, php-format
+msgid "The backend did not replace the Pey credentials (%1$s, HTTP %2$d)."
+msgstr ""
+
+msgid "You are not allowed to manage this store's payments."
+msgstr ""
+
+msgid "This store's connection is defined in wp-config.php, so it cannot be changed from here."
+msgstr ""
+
+msgid "One of the values has a space, a line break or a character that it cannot have. Paste each one exactly as you copied it."
+msgstr ""
+
+msgid "Cobro Inmediato: connection"
+msgstr ""
+
+msgid "Cobro Inmediato"
+msgstr ""
+
+msgid "Connect this store to its Cobro Inmediato backend to charge with CoDi. The backend creates the charges in your own Pey account. Your Pey API key is sent to it once, encrypted there, and never stored in WordPress."
+msgstr ""
+
+msgid "Part of this store's connection is defined in wp-config.php, but it is incomplete or not valid, so the store is not connected. The four COBRO_INMEDIATO_ constants must all be defined there, or none."
+msgstr ""
+
+msgid "Connection"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Connected. The backend accepts this store's requests."
+msgstr ""
+
+msgid "The backend answered, but this store is not active there. Ask your operator."
+msgstr ""
+
+msgid "Backend"
+msgstr ""
+
+msgid "Store id"
+msgstr ""
+
+msgid "The backend notifies this store at"
+msgstr ""
+
+msgid "Payments are also checked every five minutes, so an order is completed even if a notification cannot reach this address."
+msgstr ""
+
+msgid "Connected since"
+msgstr ""
+
+msgid "Webhook URL in Pey"
+msgstr ""
+
+msgid "This must be the webhook URL saved in the Pey portal for your API key. A Pey API key has one webhook URL, so do not share the key with another integration."
+msgstr ""
+
+msgid "Payment method"
+msgstr ""
+
+msgid "Enabled: buyers can choose it at checkout."
+msgstr ""
+
+msgid "Not enabled yet: buyers do not see it at checkout."
+msgstr ""
+
+msgid "Payment method settings"
+msgstr ""
+
+msgid "This connection is defined in wp-config.php. To change it or remove it, edit that file."
+msgstr ""
+
+msgid "Connect again"
+msgstr ""
+
+msgid "Only needed if the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces the Pey credentials too."
+msgstr ""
+
+msgid "I have a new onboarding code"
+msgstr ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "Forgets the connection kept in this site. Orders can no longer be paid with CoDi, and orders still awaiting their payment are no longer checked. The store at the backend and your Pey account are not touched."
+msgstr ""
+
+msgid "Disconnect this store? Orders cannot be paid with CoDi until it is connected again, and that takes a new onboarding code."
+msgstr ""
+
+msgid "Disconnect this store"
+msgstr ""
+
+msgid "Enter what your operator sent you"
+msgstr ""
+
+msgid "Backend URL"
+msgstr ""
+
+msgid "The address of the Cobro Inmediato backend, for example https://api.example.com."
+msgstr ""
+
+msgid "Onboarding code"
+msgstr ""
+
+msgid "It works once and expires within 72 hours. It starts with st_ and has a dot in the middle."
+msgstr ""
+
+msgid "Save this webhook URL in the Pey portal"
+msgstr ""
+
+msgid "Fill in the two fields above to see the URL."
+msgstr ""
+
+msgid "The URL is the backend URL followed by /v1/pey/webhooks/ and the part of the onboarding code before the dot."
+msgstr ""
+
+msgid "In the Pey portal, open the API key this store will charge with and save this URL as its webhook. Pey then shows the webhook secret, which you need in the next step. Nothing was sent anywhere yet: the URL is worked out in this page."
+msgstr ""
+
+msgid "A code issued for this same store gives the URL it already has."
+msgstr ""
+
+msgid "Enter your Pey credentials"
+msgstr ""
+
+msgid "Pey API key"
+msgstr ""
+
+msgid "It is sent to the backend once and kept there encrypted. WordPress does not store it."
+msgstr ""
+
+msgid "Pey webhook secret"
+msgstr ""
+
+msgid "The secret Pey showed after you saved the webhook URL. It starts with whsec_."
+msgstr ""
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Address of this store"
+msgstr ""
+
+msgid "Where the backend sends its notifications. Change it only if the backend reaches this store at another address."
+msgstr ""
+
+msgid "Connect this store"
+msgstr ""
+
+msgid "Replace the Pey credentials"
+msgstr ""
+
+msgid "After you change the API key or rotate the webhook secret in the Pey portal, enter the new value here. Leave a field empty to keep what the backend has. Neither value is stored in WordPress, and neither can be shown again."
+msgstr ""
+
+msgid "New Pey API key"
+msgstr ""
+
+msgid "Its webhook URL in the Pey portal must be the one shown above."
+msgstr ""
+
+msgid "New Pey webhook secret"
+msgstr ""
+
+msgid "It starts with whsec_."
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "Copied"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "The backend does not accept this store's requests. Orders cannot be paid with CoDi until you connect again with a new onboarding code issued for this store."
+msgstr ""
+
+msgid "The backend could not be reached just now. If this goes on, check with your operator."
+msgstr ""
+
+#. translators: 1: an error code, 2: an HTTP status.
+#, php-format
+msgid "The backend answered with an error (%1$s, HTTP %2$d)."
+msgstr ""
+
+msgid "This order has no charge: the buyer did not get to the payment page."
+msgstr ""
+
+msgid "Check now"
+msgstr ""
+
+msgid "Asks the backend for this charge and updates the order. It happens by itself every five minutes."
+msgstr ""
+
+msgid "Charge"
+msgstr ""
+
+msgid "Pey transaction"
+msgstr ""
+
+msgid "Can be paid until"
+msgstr ""
+
+msgid "Could be paid until"
+msgstr ""
+
+msgid "Paid. Pey confirmed the payment."
+msgstr ""
+
+msgid "Expired with no payment."
+msgstr ""
+
+msgid "A payment of another amount arrived. Review it in your Pey account."
+msgstr ""
+
+msgid "The last way of paying could not be set up. The buyer can choose another."
+msgstr ""
+
+msgid "Waiting for the payment."
+msgstr ""
+
+msgid "Not known yet."
+msgstr ""
+
+msgid "That order is not one of this payment method."
+msgstr ""
+
+msgid "This store is not connected, so the charge cannot be checked."
+msgstr ""
+
+msgid "The backend could not be reached. Nothing was changed. Try again in a moment."
+msgstr ""
+
+msgid "The backend did not answer for this charge. Nothing was changed. Open the Cobro Inmediato page to check the connection."
+msgstr ""
+
+msgid "This order has no charge."
+msgstr ""
+
+msgid "Checked with the backend just now: nothing new."
+msgstr ""
+
+msgid "Checked with the backend just now: the charge is over, and the order is up to date."
+msgstr ""
+
+msgid "The backend URL must be an https address with nothing after the host."
+msgstr ""
+
+msgid "The onboarding code is incomplete. Paste it exactly as you received it."
+msgstr ""
+
+msgid "The Pey API key and the Pey webhook secret are both required."
+msgstr ""
+
+msgid "Enter the Pey API key, the Pey webhook secret or both."
+msgstr ""
+
+msgid "Instant CoDi payments: a QR code, a request sent to the buyer's phone or a payment link. The order is completed as soon as the payment is confirmed."
+msgstr ""
+
+msgid "Enable/Disable"
+msgstr ""
+
+msgid "Offer CoDi payments at checkout"
+msgstr ""
+
+msgid "Title"
+msgstr ""
+
+msgid "The name of the payment method at checkout."
+msgstr ""
+
+msgid "Pay with CoDi"
+msgstr ""
+
+msgid "Description"
+msgstr ""
+
+msgid "What the buyer reads under the title at checkout."
+msgstr ""
+
+msgid "Pay instantly from your banking app: scan a QR code or approve the request sent to your phone."
+msgstr ""
+
+msgid "Payment link"
+msgstr ""
+
+msgid "Also let the buyer pay through a payment link"
+msgstr ""
+
+msgid "Off by default, for two reasons. A payment link can be paid by card if your Pey account accepts cards, and Pey may add a fee. And a link never expires at Pey: it can still be paid after its order was cancelled. Such a payment never completes an order; it is reported to you and refunding it is up to you."
+msgstr ""
+
+msgid "The time to pay this order ran out and it was cancelled. Please place your order again."
+msgstr ""
+
+msgid "We received a payment for this order with a different amount. The store is reviewing it and will contact you."
+msgstr ""
+
+msgid "This order already has a payment in progress for a different total. Pay it from your order page, or wait a few minutes for it to expire and place the order again."
+msgstr ""
+
+msgid "Your payment is being prepared. Please try again in a few seconds."
+msgstr ""
+
+msgid "We could not reach the payment service. Please try again in a moment."
+msgstr ""
+
+msgid "This payment method is not available right now. Please choose another one or try again later."
+msgstr ""
+
+msgid "This store is not connected to a backend yet, so the payment method is not offered at checkout."
+msgstr ""
+
+#. translators: 1: the address of the backend, 2: the id of the store, 3: the webhook URL.
+#, php-format
+msgid "Connected to %1$s as store %2$s. Webhook URL to keep in the Pey portal: %3$s"
+msgstr ""
+
+msgid "Manage the connection"
+msgstr ""
+
+msgid "Cobro Inmediato: this charge was closed without Pey confirming that nothing was paid, because Pey could not be reached for a day. Check your Pey account for a payment of this order."
+msgstr ""
+
+#. translators: 1: an amount of money, 2: Pey's id of the payment.
+#, php-format
+msgid "Cobro Inmediato: a payment of $%1$s arrived after this charge had expired (Pey transaction %2$s). The order was not changed. The money is in your Pey account: refund it from there if it is not owed."
+msgstr ""
+
+#. translators: 1: an amount of money, 2: Pey's id of the payment.
+#, php-format
+msgid "Cobro Inmediato: a second payment of $%1$s arrived for this charge (Pey transaction %2$s). The order was not changed. The money is in your Pey account: refund it from there if it is not owed."
+msgstr ""
+
+#. translators: 1: the status of the charge, 2: the status of the order.
+#, php-format
+msgid "Cobro Inmediato: the charge of this order ended as \"%1$s\" while the order was already \"%2$s\". Nothing was changed. If a payment was received, review it in your Pey account."
+msgstr ""
+
+msgid "Cobro Inmediato: Pey confirmed the CoDi payment."
+msgstr ""
+
+msgid "Cobro Inmediato: the time to pay ran out with no payment."
+msgstr ""
+
+msgid "Cobro Inmediato: a payment arrived for an amount other than the order total. Review it in your Pey account before fulfilling or refunding."
+msgstr ""
+
+#. translators: %s: the order number.
+#, php-format
+msgid "Order %s"
+msgstr ""
+
+msgid "Total to pay:"
+msgstr ""
+
+msgid "Paying with CoDi needs JavaScript. Turn it on in your browser and reload this page."
+msgstr ""
+
+msgid "Preparing your payment…"
+msgstr ""
+
+msgid "How do you want to pay?"
+msgstr ""
+
+msgid "QR code"
+msgstr ""
+
+msgid "Request to my phone"
+msgstr ""
+
+msgid "Scan this code with your banking app"
+msgstr ""
+
+msgid "Open your bank's app and choose CoDi."
+msgstr ""
+
+msgid "Scan the code and check the amount."
+msgstr ""
+
+msgid "Approve the payment. This page updates by itself."
+msgstr ""
+
+msgid "CoDi QR code to pay this order"
+msgstr ""
+
+msgid "On this phone? Choose \"Request to my phone\" instead."
+msgstr ""
+
+msgid "Get the request in your banking app"
+msgstr ""
+
+msgid "Enter the 10-digit mobile number registered with CoDi at your bank."
+msgstr ""
+
+msgid "Mobile number"
+msgstr ""
+
+msgid "Send request"
+msgstr ""
+
+#. translators: %s: the last four digits of a phone number.
+#, php-format
+msgid "We sent a payment request to the phone ending in %s. Open your banking app and approve it."
+msgstr ""
+
+msgid "Use another number"
+msgstr ""
+
+msgid "Pay on Pey's secure page"
+msgstr ""
+
+msgid "Open the payment link"
+msgstr ""
+
+msgid "The link opens in a new tab. Come back here when you are done: this page updates by itself."
+msgstr ""
+
+#. translators: %s: the time left, as minutes and seconds.
+#, php-format
+msgid "Time left to pay: %s"
+msgstr ""
+
+msgid "Time is up. We are checking whether your payment arrived…"
+msgstr ""
+
+msgid "One moment…"
+msgstr ""
+
+msgid "Payment received. Thank you! Taking you to your order…"
+msgstr ""
+
+msgid "The time to pay ran out and this order was cancelled. Nothing was charged."
+msgstr ""
+
+msgid "Place the order again"
+msgstr ""
+
+msgid "We received a payment for a different amount. The store is reviewing it and will contact you."
+msgstr ""
+
+msgid "Choose how you want to pay."
+msgstr ""
+
+msgid "That way of paying could not be set up. Try again, or choose another one."
+msgstr ""
+
+msgid "Your bank did not take the request for that number. Check that it is registered with CoDi, or pay with the QR code."
+msgstr ""
+
+msgid "Enter the 10 digits of your mobile number."
+msgstr ""
+
+#. translators: %s: a number of minutes.
+#, php-format
+msgid "A payment request is already waiting on a phone. You can send one to another number in about %s min."
+msgstr ""
+
+msgid "This order has used all its payment attempts. Pay with the one on screen, or wait for it to expire and place the order again."
+msgstr ""
+
+msgid "Your payment is being prepared. Give it a few seconds."
+msgstr ""
+
+msgid "We could not reach the payment service. Trying again…"
+msgstr ""
+
+msgid "This payment method is not available right now. Please try again later."
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Every five minutes (Cobro Inmediato)"
+msgstr ""
+
+msgid "The payment could not be updated."
+msgstr ""

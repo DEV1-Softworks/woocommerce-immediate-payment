@@ -210,8 +210,10 @@ final class Gateway extends \WC_Payment_Gateway {
 	 */
 	private function connection_summary(): string {
 		$connection = Connection::current();
+		$page       = esc_url( Admin\ConnectionPage::url() );
 		if ( null === $connection ) {
-			return esc_html__( 'This store is not connected to a backend yet, so the payment method is not offered at checkout.', 'cobro-inmediato' );
+			return esc_html__( 'This store is not connected to a backend yet, so the payment method is not offered at checkout.', 'cobro-inmediato' )
+				. sprintf( ' <a href="%1$s">%2$s</a>', $page, esc_html__( 'Connect this store', 'cobro-inmediato' ) );
 		}
 		return sprintf(
 			/* translators: 1: the address of the backend, 2: the id of the store, 3: the webhook URL. */
@@ -219,6 +221,6 @@ final class Gateway extends \WC_Payment_Gateway {
 			'<code>' . esc_html( $connection->backend_url ) . '</code>',
 			'<code>' . esc_html( $connection->store_id ) . '</code>',
 			'<code>' . esc_html( $connection->pey_webhook_url() ) . '</code>'
-		);
+		) . sprintf( ' <a href="%1$s">%2$s</a>', $page, esc_html__( 'Manage the connection', 'cobro-inmediato' ) );
 	}
 }

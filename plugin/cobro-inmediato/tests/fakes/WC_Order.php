@@ -44,6 +44,14 @@ class WC_Order {
 		return $this->payment_method;
 	}
 
+	public function get_transaction_id(): string {
+		return $this->transaction_id;
+	}
+
+	public function get_edit_order_url(): string {
+		return 'https://tienda.example/wp-admin/admin.php?page=wc-orders&action=edit&id=' . $this->id;
+	}
+
 	public function get_checkout_order_received_url(): string {
 		return 'https://tienda.example/checkout/order-received/' . $this->id . '/?key=' . $this->order_key;
 	}

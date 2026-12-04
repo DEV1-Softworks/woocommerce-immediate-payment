@@ -142,6 +142,69 @@ final class Connection {
 	}
 
 	/**
+	 * Replaces the Pey credentials the backend keeps for this store, after the merchant
+	 * changed them in the Pey portal. Like `establish()`, it stores neither.
+	 *
+	 * @param string $pey_api_key        The new Pey API key, or empty to keep the one the backend has.
+	 * @param string $pey_webhook_secret The new Pey webhook secret, or empty to keep the one the backend has.
+	 * @throws \InvalidArgumentException When both are empty.
+	 * @throws BackendException          When the backend refuses or cannot be reached.
+	 */
+	public function replace_pey_credentials(
+		#[\SensitiveParameter] string $pey_api_key,
+		#[\SensitiveParameter] string $pey_webhook_secret
+	): void {
+		$this->client()->replace_pey_credentials( self::pey_fields( $pey_api_key, $pey_webhook_secret ) );
+	}
+
+	/**
+	 * The Pey credentials that were entered, as the fields of the request that replaces them.
+	 *
+	 * @param string $pey_api_key        The new Pey API key, or empty.
+	 * @param string $pey_webhook_secret The new Pey webhook secret, or empty.
+	 * @return array<string, string>
+	 * @throws \InvalidArgumentException When both are empty.
+	 */
+	private static function pey_fields(
+		#[\SensitiveParameter] string $pey_api_key,
+		#[\SensitiveParameter] string $pey_webhook_secret
+	): array {
+		$fields = array_filter(
+			array(
+				'pey_api_key'        => trim( $pey_api_key ),
+				'pey_webhook_secret' => trim( $pey_webhook_secret ),
+			),
+			static fn ( string $value ): bool => '' !== $value
+		);
+		if ( array() === $fields ) {
+			throw new \InvalidArgumentException( esc_html__( 'Enter the Pey API key, the Pey webhook secret or both.', 'cobro-inmediato' ) );
+		}
+		return $fields;
+	}
+
+	/**
+	 * Whether `wp-config.php` defines any part of the connection. Then the settings page
+	 * can neither connect nor disconnect the store: the file decides.
+	 */
+	public static function is_fixed(): bool {
+		foreach ( self::CONSTANTS as $constant ) {
+			if ( defined( $constant ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * When the connection kept in the database was made, in seconds since the epoch, if known.
+	 */
+	public static function connected_at(): ?int {
+		$stored = get_option( self::OPTION, array() );
+		$when   = is_array( $stored ) && is_string( $stored['connected_at'] ?? null ) ? strtotime( $stored['connected_at'] ) : false;
+		return false === $when ? null : $when;
+	}
+
+	/**
 	 * Forgets the connection kept in the database. The store at the backend is untouched.
 	 */
 	public static function forget(): void {

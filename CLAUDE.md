@@ -29,7 +29,7 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 - `make up` / `down` / `reset`: local store (:8080) connected to its backend (:8787). `make smoke`
   checks them; `restart-backend`; `wp CMD="plugin list"`; `onboarding-code`; `connect-store`.
 - `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck.
-  `make test`: pytest (backend, infra), PHPUnit (plugin). Per component: `lint-backend`, etc.
+  `make test`: pytest (backend, infra), PHPUnit (plugin). Per component: `lint-backend`, etc. `make i18n`: plugin texts.
 - One test: `cd backend && uv run pytest tests/test_x.py::test_name`. Pey spec: `make pey-spec-diff`.
 
 ## Security rules (full list in `.claude/rules/security.md`)

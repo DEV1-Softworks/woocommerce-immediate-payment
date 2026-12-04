@@ -16,8 +16,10 @@ paths:
 - Every PHP file starts with `declare( strict_types=1 );` and an `ABSPATH` guard.
 - Classes go in `src/` under the `CobroInmediato\` namespace, PSR-4 (file named after the
   class). Globals are prefixed `cobro_inmediato_` / `COBRO_INMEDIATO_`.
-- Text domain `cobro-inmediato`. Every user-facing string is translatable; ship `es_MX` and
-  `en_US`.
+- Text domain `cobro-inmediato`. Every user-facing string is translatable, in English in the
+  code, as one single-quoted literal. `es_MX` ships in `languages/`: after changing a text,
+  run `make i18n`, translate the new entries in the `.po` and run it again.
+  `TranslationsTest` fails until the template, the `.po` and the `.mo` agree with the code.
 - Third-party Composer libraries are prefixed with Strauss into `vendor-prefixed/` so they
   cannot clash with other plugins. Never load an unprefixed runtime dependency.
 - Orders are read and written through the WooCommerce CRUD API (`wc_get_order()`,
@@ -67,9 +69,17 @@ paths:
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,
   otherwise from the `cobro_inmediato_connection` option (autoload off), both through
   `Connection`. Never render them again after saving. The Pey API key and Pey webhook secret
-  pass through `Connection::establish()` only and are never persisted.
-- Capability check (`manage_woocommerce`) and nonce on every admin action. Escape output
-  late, sanitize input early.
+  pass through `Connection::establish()` and `replace_pey_credentials()` only and are never
+  persisted, logged, put in a `Flash` message or printed back into a form.
+- Admin actions (`Admin\ConnectionActions`, `Admin\OrderMetaBox`) are `admin-post.php`
+  handlers: `current_user_can( 'manage_woocommerce' )`, then `check_admin_referer()` with
+  the action's own name, both inside the function that reads `$_POST` or `$_GET`, then a
+  redirect. The result reaches the next page through `Admin\Flash`. Tests call the method
+  the handler wraps and assert that nothing happens without the capability or the nonce.
+- A credential from a form goes through `Admin\Input::credential()`, never
+  `sanitize_text_field()`, which alters some of them. Escape output late.
+- A page with several forms prints each nonce with `wp_create_nonce()` in its own hidden
+  field: `wp_nonce_field()` repeats the same id.
 - Development-only files must be listed in `.distignore`.
 - Keep the version in sync in three places: the plugin header, `COBRO_INMEDIATO_VERSION` and
   `Stable tag` in `readme.txt`.
