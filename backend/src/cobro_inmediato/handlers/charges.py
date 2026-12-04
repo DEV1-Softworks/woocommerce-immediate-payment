@@ -426,6 +426,11 @@ def _view(charge: Charge, now: datetime) -> dict[str, Any]:
     latest = charge.latest
     if charge.is_open and latest.state == STATE_FAILED:
         view["failure"] = {"method": latest.method, "code": latest.failure}
+    if charge.closed_at is not None:
+        view["closed_at"] = charge.closed_at.isoformat(timespec="seconds")
+    if charge.closing_transaction_id is not None:
+        # The Pey transaction that paid the charge, or whose amount did not match.
+        view["transaction_id"] = charge.closing_transaction_id
     return view
 
 
