@@ -7,8 +7,10 @@
 # once, refuse a forged one and work off what it queued. Last, the store's own plugin: it is
 # connected, it offers CoDi at checkout, an order placed twice has one charge, the order's
 # payment page and the routes its script asks answer only to the order key, the receiver of
-# the backend's notifications takes only what is signed, and the check of unpaid orders is
-# on the scheduler. Run it with `make smoke`.
+# the backend's notifications takes only what is signed, the check of unpaid orders is on
+# the scheduler, the connection page shows no secret and its actions do nothing for someone
+# who may not manage the store, and the plugin speaks the store's language. Run it with
+# `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -226,6 +228,25 @@ $send = static function ( int $at ) use ( $key ): string {
 echo $send( time() ), " ", $send( time() - 3600 );' || true)" "200:ignored 401:not_verified"
   check "the check of unpaid orders is on the scheduler, every five minutes" \
     "$(wp eval 'echo wp_get_schedule( "cobro_inmediato_reconcile" );' || true)" "cobro_inmediato_five_minutes"
+  # The connection page, printed for an administrator: it names the store, says the backend
+  # accepts it, and holds neither of the two secrets the store keeps.
+  # shellcheck disable=SC2016 # PHP code: the $variables are meant for PHP, not for the shell.
+  check "the connection page shows the store, its state and no secret" "$(wp eval '
+wp_set_current_user( get_users( array( "role" => "administrator", "number" => 1, "fields" => "ID" ) )[0] );
+ob_start();
+\CobroInmediato\Admin\ConnectionPage::render();
+$page   = ob_get_clean();
+$stored = get_option( "cobro_inmediato_connection" );
+echo (int) str_contains( $page, $stored["store_id"] ), ":", (int) str_contains( $page, "cobro-inmediato-status is-ok" ), ":",
+	(int) str_contains( $page, substr( $stored["store_secret"], 6 ) ), ":", (int) str_contains( $page, substr( $stored["notify_secret"], 6 ) );' || true)" "1:1:0:0"
+  # An action of that page, asked by nobody in particular and without its nonce. WordPress
+  # ends the request, so the command fails, and the store must still be connected after it.
+  wp eval '\CobroInmediato\Admin\ConnectionActions::disconnect();' >/dev/null 2>&1 || true
+  check_contains "disconnecting without the capability and the nonce changes nothing" \
+    "$(wp cobro-inmediato status 2>&1 || true)" "is active"
+  check "the plugin speaks Mexican Spanish, to the buyer and to the merchant" \
+    "$(wp eval 'echo __( "Pay with CoDi", "cobro-inmediato" ), " / ", __( "Connect this store", "cobro-inmediato" );' || true)" \
+    "Paga con CoDi / Conectar esta tienda"
 else
   echo "skip - connecting a store, placing an order and its payment page (PEY_MODE is not 'fake': it would ask the real Pey)"
 fi
