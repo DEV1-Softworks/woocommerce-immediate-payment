@@ -63,4 +63,8 @@
 	<rule ref="Generic.CodeAnalysis.UnusedFunctionParameter">
 		<exclude-pattern>/tests/*</exclude-pattern>
 	</rule>
+	<!-- Tests sign requests the way the backend does, which is base64. -->
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions">
+		<exclude-pattern>/tests/*</exclude-pattern>
+	</rule>
 </ruleset>
