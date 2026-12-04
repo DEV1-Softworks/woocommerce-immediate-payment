@@ -33,7 +33,7 @@ ignore = [
 "backend/scripts/**" = ["T20"]
 
 [lint.isort]
-known-first-party = ["cobro_inmediato", "local_adapter", "pey_client", "stacks"]
+known-first-party = ["cobro_inmediato", "local_adapter", "pey_client", "stacks", "tests"]
 
 [format]
 quote-style = "double"

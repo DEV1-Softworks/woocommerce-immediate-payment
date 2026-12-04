@@ -1,0 +1,10 @@
+# gitleaks configuration: the default rules, plus the exceptions listed here.
+# Keep every exception as narrow as possible (one rule, one file) and say why it is safe.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Pey's public OpenAPI document: its example pagination tokens (base64 of sample data) look like API keys"
+targetRules = ["generic-api-key"]
+paths = ['''^backend/tests/contract/pey-openapi\.json$''']
