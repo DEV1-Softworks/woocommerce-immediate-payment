@@ -125,6 +125,11 @@ if ! wp plugin is-active cobro-inmediato; then
   wp plugin activate cobro-inmediato --quiet
 fi
 echo "Plugin version $(wp plugin get cobro-inmediato --field=version) is active."
+# Offered at checkout from the start. Settings changed later in wp-admin are left alone.
+if ! wp option get woocommerce_cobro_inmediato_settings >/dev/null 2>&1; then
+  wp option update woocommerce_cobro_inmediato_settings '{"enabled":"yes"}' --format=json --quiet
+  echo "CoDi payments are enabled at checkout."
+fi
 
 # --- Summary -----------------------------------------------------------------
 

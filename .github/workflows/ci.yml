@@ -78,6 +78,7 @@ jobs:
           coverage: none
       - run: make setup-plugin
       - run: make lint-plugin
+      - run: make test-plugin
 
   plugin-check:
     name: Plugin (WordPress Plugin Check)

@@ -4,7 +4,9 @@
 # outgoing mail landing in Mailpit, and the local backend up with its table, its KMS key and
 # its queues, reachable from WordPress, and able to connect a store, tell its requests from
 # forged ones, create a charge once however often it is asked, and take a webhook of Pey's
-# once, refuse a forged one and work off what it queued. Run it with `make smoke`.
+# once, refuse a forged one and work off what it queued. Last, the store's own plugin: it is
+# connected, it offers CoDi at checkout, and an order placed twice has one charge. Run it
+# with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -131,8 +133,43 @@ if [ "$("${compose[@]}" exec -T backend printenv PEY_MODE || true)" = "fake" ]; 
     "$("${compose[@]}" exec -T backend sh -c \
       'python scripts/issue_onboarding_code.py | python -m local_adapter.store_check' || true)" \
     "connected signed-request-accepted replay-refused unsigned-refused swapped-body-refused code-works-once charge-created charge-not-duplicated webhook-accepted webhook-not-repeated forged-webhook-refused confirmation-worked-off ciphertext-only removed"
+  # The store itself, connected by `make up`: its plugin signs, the backend's authorizer checks.
+  check_contains "the store's plugin is connected to the backend" \
+    "$(wp cobro-inmediato status 2>&1 || true)" "is active"
+  check_contains "CoDi is offered as a payment method" \
+    "$(wp eval 'echo implode( " ", array_keys( WC()->payment_gateways()->get_available_payment_gateways() ) );')" \
+    "cobro_inmediato"
+  # An order placed twice must have one charge, and the same order with another total none.
+  # shellcheck disable=SC2016 # PHP code: the $variables are meant for PHP, not for the shell.
+  check "placing an order asks for its charge once and sends the buyer to pay it" "$(wp eval '
+$order = wc_create_order();
+$order->add_product( wc_get_product( wc_get_product_id_by_sku( "demo-50" ) ), 1 );
+$order->set_payment_method( "cobro_inmediato" );
+$order->calculate_totals();
+$gateway = WC()->payment_gateways()->payment_gateways()["cobro_inmediato"];
+try {
+	$first  = $gateway->process_payment( $order->get_id() );
+	$charge = wc_get_order( $order->get_id() )->get_meta( "_cobro_inmediato_charge_id" );
+	$gateway->process_payment( $order->get_id() );
+	$order = wc_get_order( $order->get_id() );
+	echo $first["redirect"] === $order->get_checkout_payment_url( true ) ? "to-pay-page " : "NO-PAY-PAGE ";
+	echo "" !== $charge && $charge === $order->get_meta( "_cobro_inmediato_charge_id" ) ? "one-charge " : "CHARGE-CHANGED ";
+	echo $order->get_meta( "_cobro_inmediato_charge_status" ), " ";
+	$order->add_product( wc_get_product( wc_get_product_id_by_sku( "demo-1" ) ), 1 );
+	$order->calculate_totals();
+	try {
+		$gateway->process_payment( $order->get_id() );
+		echo "OTHER-TOTAL-ACCEPTED";
+	} catch ( Exception $e ) {
+		echo "other-total-refused";
+	}
+} catch ( Exception $e ) {
+	echo "FAILED: ", $e->getMessage();
+} finally {
+	$order->delete( true );
+}' || true)" "to-pay-page one-charge pending other-total-refused"
 else
-  echo "skip - connecting a store (PEY_MODE is not 'fake': it would ask the real Pey)"
+  echo "skip - connecting a store and placing an order (PEY_MODE is not 'fake': it would ask the real Pey)"
 fi
 check "WordPress can reach the backend"   "$("${compose[@]}" exec -T wordpress curl -sS http://backend:8787/v1/health || true)"   '{"status":"ok"}'
 
