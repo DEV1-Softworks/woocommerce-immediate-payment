@@ -24,6 +24,10 @@ When a buyer chooses this payment method, the store sends the backend the order 
 
 Pey's terms of service and privacy policy are available at https://pey.mx/.
 
+== Third-party code ==
+
+The QR code on the payment page is drawn in the buyer's browser by QR Code Generator for JavaScript 2.0.4, by Kazuhiko Arase (MIT license), included unmodified in `assets/lib/qrcode-generator/`. "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
 == Installation ==
 
 1. Install and activate WooCommerce.
