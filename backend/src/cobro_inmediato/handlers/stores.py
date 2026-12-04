@@ -14,7 +14,6 @@
 Nothing here logs a body or a header, and no error names a value from the request.
 """
 
-import os
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import urlsplit
@@ -40,6 +39,7 @@ from cobro_inmediato.stores import (
     Store,
     StoreError,
     UnknownStoreError,
+    local_stores_allowed,
     store_directory,
 )
 from pey_client import (
@@ -57,8 +57,6 @@ MAX_BODY_BYTES = 8 * 1024
 MAX_API_KEY_LENGTH = 512
 MAX_CODE_LENGTH = 200
 MAX_URL_LENGTH = 2048
-# Lets a store on plain http connect. For the local stack only: see ``_http_allowed``.
-ALLOW_HTTP_VARIABLE = "ALLOW_HTTP_STORE_URLS"
 
 
 # --- Routes ------------------------------------------------------------------
@@ -102,7 +100,7 @@ def connect() -> Response[str]:
     logger.info("store connected", store_id=ticket.store_id, reconnect=ticket.reconnect)
     event = app.current_event
     # API Gateway only speaks https. The local adapter says so when it is plain http.
-    local_http = _http_allowed() and event.headers.get("x-forwarded-proto") == "http"
+    local_http = local_stores_allowed() and event.headers.get("x-forwarded-proto") == "http"
     scheme, domain = "http" if local_http else "https", event.request_context.domain_name
     return json_response(
         HTTPStatus.CREATED,
@@ -248,15 +246,6 @@ def _webhook_secret(fields: dict[str, Any]) -> Secret:
     return Secret(fields["pey_webhook_secret"])
 
 
-def _http_allowed() -> bool:
-    """Whether a store may be on plain http. Never in AWS: notifications carry order data."""
-    if os.environ.get(ALLOW_HTTP_VARIABLE, "").strip().lower() not in ("1", "true"):
-        return False
-    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
-        raise StoreError(f"{ALLOW_HTTP_VARIABLE} is for local development and cannot be set in AWS")
-    return True
-
-
 def _site_url(value: object) -> str:
     """The store's base URL, normalized. Where notifications will be sent."""
     problem = "'site_url' must be the https address of the store."
@@ -268,7 +257,7 @@ def _site_url(value: object) -> str:
         port = parts.port
     except ValueError:
         parts = None
-    schemes = ("https", "http") if _http_allowed() else ("https",)
+    schemes = ("https", "http") if local_stores_allowed() else ("https",)
     if (
         parts is None
         or parts.scheme not in schemes
