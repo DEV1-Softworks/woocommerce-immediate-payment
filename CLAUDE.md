@@ -30,7 +30,7 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
   them; `make restart-backend` reloads Python edits; `make wp CMD="plugin list"` runs WP-CLI.
 - `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck.
   `make test`: pytest (backend, infra). Per component: `lint-backend`, `test-infra`, etc.
-- One test: `cd backend && uv run pytest tests/test_x.py::test_name`.
+- One test: `cd backend && uv run pytest tests/test_x.py::test_name`. Pey spec: `make pey-spec-diff`.
 
 ## Security rules (full list in `.claude/rules/security.md`)
 
@@ -43,8 +43,8 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 
 ## Pey API
 
-Production only, no sandbox: see `.claude/rules/pey-api.md`. Where the docs are silent, model
-the behaviour defensively, mark the code `TODO(pey-docs)` and add it to `docs/known-gaps.md`.
+Production only, no sandbox (`.claude/rules/pey-api.md`); every call goes through `pey_client`.
+Where the docs are silent: model defensively, mark `TODO(pey-docs)`, add to `docs/known-gaps.md`.
 
 ## Git workflow (strict)
 

@@ -27,8 +27,21 @@ paths:
   request bodies or headers of `/stores/connect`, decrypted secrets, or unmasked Pey
   transaction metadata (it carries the payer's CLABE).
 - Datetimes are timezone-aware UTC (ruff DTZ).
-- Pey client: 5 s connect and 15 s total timeouts; retries with backoff only for GET, honouring
-  `Retry-After`; a POST is never retried. `PEY_MODE=fake` selects `FakePeyClient`.
+- Pey client (`src/pey_client/`): the only code that talks to Pey. Build one per call with
+  `create_pey_client(api_key)` and close it (`with`). 5 s connect and 15 s total budget;
+  retries with backoff only for GET, honouring `Retry-After`; a POST is never retried, so
+  after a failed POST read the docstring of `pey_client/errors.py` to tell "not created" from
+  "unknown". Amounts are `Decimal` pesos with two decimals; `to_centavos` / `from_centavos`
+  convert. Run free text through `normalize_concept` before using it as a concept.
+- `PEY_MODE=fake` selects `FakePeyClient` (default is `live`; the fake refuses to run in
+  Lambda). Tests build their own `FakePeyApi` and play the payer with `pay_qr`, `pay_push`
+  and `pay_link`; `api.calls` proves whether Pey was called.
+- The client logs to the stdlib logger `pey_client` (operation, status, Pey error type and
+  request id only). Its errors never carry the key, a body or Pey's free-text message; keep
+  it that way, and never attach an httpx exception or response to an error.
+- `tests/contract/` checks the client and the fake against `pey-openapi.json`, an unmodified
+  copy of Pey's spec. When a Pey call or the fake changes, extend those tests. Refresh the
+  snapshot with `make pey-spec-diff` as the guide, and bump `SPEC_VERSION`.
 - State changes that must happen once (charge creation, webhook dedup, nonces, status
   transitions) use DynamoDB conditional writes, not read-then-write.
 - Single table. Item families: `STORE#`, `CHARGE#`, `ORDER#{store}#{order}`, `WEBHOOK#`

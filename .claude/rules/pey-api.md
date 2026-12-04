@@ -11,8 +11,9 @@ live in `docs/known-gaps.md`.
 - Auth is `Authorization: Bearer <api key>`, with no scopes. No idempotency keys exist, so a
   POST is never retried.
 - Amounts are JSON numbers in pesos (`150.0`), not centavos. Ids are ULIDs, except the QR id.
-- Errors: `{"error": {"message", "type", "requestId"}}`. Log `type` and `requestId` only.
-  `429 CALL_LIMIT_REACHED` and `503 SERVICE_UNAVAILABLE` can come back from any endpoint.
+- Errors: `{"error": {"message", "type", "requestId"}}`. Log `type` and `requestId` only
+  (`requestId` can be null). `429 CALL_LIMIT_REACHED` can come back from any endpoint, `503`
+  from the CoDi ones. No 401 is documented; some auth failures are a 400 `AUTH_ERROR`.
 
 ## Endpoints we use
 

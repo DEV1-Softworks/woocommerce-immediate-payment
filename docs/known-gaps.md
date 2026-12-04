@@ -10,9 +10,14 @@ question below lets us replace the assumption with the documented behaviour.
 
 ## Authentication and API keys
 
-1. **Response for an invalid or revoked API key.** No endpoint documents a 401 or 403 for bad
-   credentials. *Assumption:* any 401 or 403 means the key was rejected. The call is not
-   retried and the store is flagged as needing to reconnect.
+1. **Response for an invalid or revoked API key.** No endpoint documents a 401, and the only
+   documented 403 (`FORBIDDEN`, in Pey's error envelope) is for a payment link of another
+   account. Some endpoints list a 400 with type `AUTH_ERROR`, or `INVALID_REQUEST` with the
+   message "apiKeyId not included in request". *Assumption:* a 401, a 403 that does not carry
+   Pey's error envelope (it would come from the gateway in front of the API) and any
+   `AUTH_ERROR` mean the key was rejected (`PeyAuthError`). The call is not retried and the
+   store is flagged as needing to reconnect. A 400 `INVALID_REQUEST` stays a plain rejected
+   request, because the same type is used for malformed bodies.
 2. **No way to inspect a key.** No endpoint returns the key's own id, or whether it has a
    CoDi payment account. `GET /transaction/api-key` proves the key is live, nothing more.
    *Assumption:* connect validates with that call; a key without CoDi only shows up on the
@@ -20,7 +25,8 @@ question below lets us replace the assumption with the documented behaviour.
    message. The `apiKeyId` is learned from the first verified webhook.
 3. **Rate limits.** Every endpoint can return `429 CALL_LIMIT_REACHED` "for the current
    period", but the limit, the period and any `Retry-After` header are undocumented.
-   *Assumption:* GETs back off and honour `Retry-After` when present; POSTs fail at once.
+   *Assumption:* GETs back off (three attempts inside a 15-second budget) and honour
+   `Retry-After` when it fits that budget; POSTs fail at once and are never sent again.
 
 ## Webhooks
 
@@ -68,13 +74,26 @@ question below lets us replace the assumption with the documented behaviour.
 ## Limits and formats
 
 13. **`concept` on push and links.** The 40-character limit is documented for QR only, and
-    allowed characters are not specified. *Assumption:* at most 40 characters, plain ASCII,
-    for every method.
+    allowed characters are not specified. *Assumption:* at most 40 characters, printable
+    ASCII, for QR and push (links have no concept). Store text is transliterated first
+    (`normalize_concept`: "Café Ñandú" becomes "Cafe Nandu").
 14. **Signature timestamp tolerance.** Not documented. *Assumption:* the Standard Webhooks
     default of five minutes.
+15. **Response schemas mark nothing as required.** Every field of every response is optional
+    in `openapi.json`, and one error example has a null `requestId` where the schema says
+    string. *Assumption:* the client requires only the fields the backend acts on (ids, the
+    QR string, the link URL, a transaction's status and amount), tolerates the absence of the
+    rest, and treats a present field of the wrong type as a protocol error. A payment link
+    URL that is not HTTPS is refused.
+16. **Outcome of a failed POST.** With no idempotency keys and no way to look up a QR, a
+    push request or a link by our own reference, a POST that times out or returns a 5xx may
+    or may not have created the resource. *Assumption:* it is never retried. The charge
+    fails, and because every charge carries our `charge_id` in `metadata`, a payment that
+    still arrives for it can be matched and reported to the merchant.
 
 ## Testing
 
-15. **No sandbox.** A test environment is "coming soon". The automated suites run against
-    `FakePeyClient` and contract tests against a snapshot of `openapi.json`; the real-money
-    check ($1 MXN on the demo store) is manual.
+17. **No sandbox.** A test environment is "coming soon". The automated suites run against
+    `FakePeyClient`, and contract tests hold both the client and the fake to a snapshot of
+    `openapi.json` (`backend/tests/contract/`); the real-money check ($1 MXN on the demo
+    store) is manual. `make pey-spec-diff` shows whether Pey has published a newer spec.
