@@ -22,3 +22,19 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'COBRO_INMEDIATO_VERSION', '0.1.0' );
 define( 'COBRO_INMEDIATO_PLUGIN_FILE', __FILE__ );
+
+// Classes live in src/ under the CobroInmediato namespace, one file per class (PSR-4).
+spl_autoload_register(
+	static function ( string $class_name ): void {
+		$prefix = 'CobroInmediato\\';
+		if ( ! str_starts_with( $class_name, $prefix ) ) {
+			return;
+		}
+		$path = __DIR__ . '/src/' . str_replace( '\\', '/', substr( $class_name, strlen( $prefix ) ) ) . '.php';
+		if ( is_readable( $path ) ) {
+			require $path;
+		}
+	}
+);
+
+\CobroInmediato\Plugin::boot();
