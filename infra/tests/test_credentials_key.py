@@ -361,4 +361,9 @@ def test_a_function_is_named_once(stack: _KeyStack) -> None:
 
 def test_the_purposes_come_from_the_deployment_description() -> None:
     """The backend's ``CredentialKind`` is checked against the same list in its own tests."""
-    assert load_deployment().credential_purposes == (API_KEY, WEBHOOK_SECRET)
+    assert load_deployment().credential_purposes == (
+        API_KEY,
+        WEBHOOK_SECRET,
+        "store_secret",
+        "notify_secret",
+    )

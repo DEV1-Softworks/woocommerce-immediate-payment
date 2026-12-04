@@ -5,19 +5,24 @@ from collections.abc import Sequence
 from typing import Any
 
 import jsii
-from aws_cdk import CfnOutput, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_apigateway as apigateway
 from aws_cdk import aws_apigatewayv2 as apigwv2
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
+from aws_cdk.aws_apigatewayv2_authorizers import HttpLambdaAuthorizer, HttpLambdaResponseType
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from constructs import Construct
 
 from stacks.backend_code import load_deployment
 from stacks.backend_function import BackendFunction
 from stacks.credentials_key import CredentialsKey
+
+# Functions that need longer than the default. "stores" asks Pey whether an API key is good,
+# within the Pey client's own 15-second budget; API Gateway gives up at 30.
+FUNCTION_TIMEOUTS = {"stores": Duration.seconds(29)}
 
 # Requests per second allowed across the whole API, and the burst above it.
 THROTTLE_RATE_LIMIT = 50
@@ -172,19 +177,58 @@ class BackendStack(Stack):
         )
 
         self.functions = {
-            name: BackendFunction(self, name, module=module, alarm_topic=self.alarm_topic)
+            name: BackendFunction(
+                self,
+                name,
+                module=module,
+                alarm_topic=self.alarm_topic,
+                timeout=FUNCTION_TIMEOUTS.get(name),
+            )
             for name, module in deployment.functions.items()
         }
+        # A request is checked anew every time: its signature and its id are good once.
+        authorizers = {
+            name: HttpLambdaAuthorizer(
+                f"{name}Authorizer",
+                self.functions[spec.function].function,
+                authorizer_name=name,
+                response_types=[HttpLambdaResponseType.SIMPLE],
+                results_cache_ttl=Duration.seconds(0),
+                identity_source=[f"$request.header.{header}" for header in spec.identity_headers],
+            )
+            for name, spec in deployment.authorizers.items()
+        }
         integrations = {
-            name: HttpLambdaIntegration(f"{name}Integration", backend_function.function)
-            for name, backend_function in self.functions.items()
+            name: HttpLambdaIntegration(f"{name}Integration", self.functions[name].function)
+            for name in sorted({route.function for route in deployment.routes})
         }
         for route in deployment.routes:
             self.api.add_routes(
                 path=route.path,
                 methods=[apigwv2.HttpMethod[route.method]],
                 integration=integrations[route.function],
+                authorizer=authorizers.get(route.auth),
             )
+
+        # --- What each function may do ---------------------------------------
+
+        # The authorizer reads a store and its signing secret, and records request ids.
+        authorizer = self.functions["authorizer"]
+        self._allow_items(authorizer, ["dynamodb:GetItem"], ["STORE#*"])
+        self._allow_items(authorizer, ["dynamodb:PutItem"], ["NONCE#*"])
+        self.credentials_key.allow(authorizer, decrypt=["store_secret"])
+
+        # Connecting a store redeems an onboarding code and writes the store with its four
+        # credentials. It encrypts all of them and can decrypt none.
+        stores = self.functions["stores"]
+        self._allow_items(stores, ["dynamodb:GetItem"], ["STORE#*", "ONBOARDING#*"])
+        self._allow_items(stores, ["dynamodb:DeleteItem"], ["ONBOARDING#*"])
+        self._allow_items(
+            stores,
+            ["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+            ["STORE#*"],
+        )
+        self.credentials_key.allow(stores, encrypt=deployment.credential_purposes)
 
         # --- Outputs ---------------------------------------------------------
 
@@ -212,3 +256,20 @@ class BackendStack(Stack):
             value=self.alarm_topic.topic_arn,
             description="Subscribe to this SNS topic to be notified of alarms",
         )
+
+    def _allow_items(
+        self, function: BackendFunction, actions: list[str], partitions: list[str]
+    ) -> None:
+        """Let a function use the table, for items whose partition key matches a pattern.
+
+        Item families share the table and differ by the prefix of their partition key, so
+        the prefix is how a function is kept to the families it handles.
+        """
+        function.role.add_to_policy(
+            iam.PolicyStatement(
+                actions=actions,
+                resources=[self.table.table_arn],
+                conditions={"ForAllValues:StringLike": {"dynamodb:LeadingKeys": partitions}},
+            )
+        )
+        function.function.add_environment("TABLE_NAME", self.table.table_name)

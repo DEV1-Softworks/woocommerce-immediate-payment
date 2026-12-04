@@ -42,10 +42,19 @@ class RouteSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthorizerSpec:
+    function: str
+    # API Gateway refuses a request that lacks one of these, without calling the function.
+    identity_headers: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class DeploymentSpec:
     table: TableSpec
     # Function name -> dotted module that defines its ``handler``.
     functions: dict[str, str]
+    # Auth mode of a route -> the Lambda authorizer that guards it. "none" has none.
+    authorizers: dict[str, AuthorizerSpec]
     routes: tuple[RouteSpec, ...]
     # The kinds of store credential: the ``purpose`` values of the KMS encryption context.
     credential_purposes: tuple[str, ...]
@@ -63,6 +72,12 @@ def load_deployment() -> DeploymentSpec:
             indexes=tuple(IndexSpec(**index) for index in table["indexes"]),
         ),
         functions={name: spec["module"] for name, spec in raw["functions"].items()},
+        authorizers={
+            name: AuthorizerSpec(
+                function=spec["function"], identity_headers=tuple(spec["identity_headers"])
+            )
+            for name, spec in raw["authorizers"].items()
+        },
         routes=tuple(RouteSpec(**route) for route in raw["routes"]),
         credential_purposes=tuple(raw["credential_purposes"]),
     )
