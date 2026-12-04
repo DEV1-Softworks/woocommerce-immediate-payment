@@ -46,6 +46,20 @@ final class FakeWordPress {
 	/** @var list<array<string, mixed>> The arguments of every wc_get_orders() call. */
 	public static array $order_queries = array();
 
+	/** Whether the current user has whatever capability is asked for. */
+	public static bool $can = true;
+
+	/** Whether the request carries a valid nonce. */
+	public static bool $nonce_valid = true;
+
+	/** @var list<string> Every capability and nonce action that was checked, in order. */
+	public static array $checked = array();
+
+	public static int $user_id = 7;
+
+	/** @var array<string, mixed> */
+	public static array $transients = array();
+
 	public static function reset(): void {
 		self::$options       = array();
 		self::$environment   = 'production';
@@ -58,6 +72,11 @@ final class FakeWordPress {
 		self::$routes        = array();
 		self::$cron          = array();
 		self::$order_queries = array();
+		self::$can           = true;
+		self::$nonce_valid   = true;
+		self::$checked       = array();
+		self::$user_id       = 7;
+		self::$transients    = array();
 		$GLOBALS['wpdb']     = new FakeDatabase(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- There is no WordPress here: this is the stand-in.
 	}
 
@@ -73,6 +92,12 @@ final class FakeWordPress {
 			'headers'  => $headers,
 		);
 	}
+}
+
+/**
+ * What wp_die() does here instead of ending the process.
+ */
+final class FakeDeath extends RuntimeException {
 }
 
 final class WP_Error {
@@ -275,6 +300,64 @@ function update_option( string $name, mixed $value, bool $autoload = true ): boo
 function delete_option( string $name ): bool {
 	unset( FakeWordPress::$options[ $name ], FakeWordPress::$options[ $name . ':autoload' ] );
 	return true;
+}
+
+function current_user_can( string $capability ): bool {
+	FakeWordPress::$checked[] = 'can:' . $capability;
+	return FakeWordPress::$can;
+}
+
+function check_admin_referer( string $action ): int {
+	FakeWordPress::$checked[] = 'nonce:' . $action;
+	if ( ! FakeWordPress::$nonce_valid ) {
+		throw new FakeDeath( 'The link you followed has expired.', 403 );
+	}
+	return 1;
+}
+
+/** @param array<string, mixed> $args */
+function wp_die( string $message = '', string $title = '', array $args = array() ): never {
+	unset( $title );
+	throw new FakeDeath( $message, (int) ( $args['response'] ?? 500 ) );
+}
+
+function wp_unslash( mixed $value ): mixed {
+	return is_string( $value ) ? stripslashes( $value ) : $value;
+}
+
+function sanitize_text_field( mixed $text ): string {
+	return is_string( $text ) ? trim( (string) preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( $text ) ) ) : '';
+}
+
+function absint( mixed $value ): int {
+	return abs( (int) $value );
+}
+
+function get_current_user_id(): int {
+	return FakeWordPress::$user_id;
+}
+
+function set_transient( string $name, mixed $value, int $seconds = 0 ): bool {
+	unset( $seconds );
+	FakeWordPress::$transients[ $name ] = $value;
+	return true;
+}
+
+function get_transient( string $name ): mixed {
+	return FakeWordPress::$transients[ $name ] ?? false;
+}
+
+function delete_transient( string $name ): bool {
+	unset( FakeWordPress::$transients[ $name ] );
+	return true;
+}
+
+function admin_url( string $path = '' ): string {
+	return 'https://tienda.example/wp-admin/' . $path;
+}
+
+function wp_date( string $format, ?int $timestamp = null ): string|false {
+	return gmdate( $format, $timestamp );
 }
 
 function wp_get_environment_type(): string {
