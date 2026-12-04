@@ -5,9 +5,10 @@
 # its queues, reachable from WordPress, and able to connect a store, tell its requests from
 # forged ones, create a charge once however often it is asked, and take a webhook of Pey's
 # once, refuse a forged one and work off what it queued. Last, the store's own plugin: it is
-# connected, it offers CoDi at checkout, an order placed twice has one charge, and the order's
-# payment page and the routes its script asks answer only to the order key. Run it with
-# `make smoke`.
+# connected, it offers CoDi at checkout, an order placed twice has one charge, the order's
+# payment page and the routes its script asks answer only to the order key, the receiver of
+# the backend's notifications takes only what is signed, and the check of unpaid orders is
+# on the scheduler. Run it with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -201,6 +202,30 @@ echo $order->get_id(), " ", $order->get_order_key(), " ", $paying["redirect"];' 
     "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
       -d "{\"key\":\"${pay_key}\",\"method\":\"link\"}" "${routes}/${pay_id}/method")" "400"
   wp eval "\$order = wc_get_order( ${pay_id:-0} ); \$order && \$order->delete( true );" || true
+  # The receiver of the backend's notifications. Unsigned over HTTP, as anyone can send it;
+  # then signed inside WordPress, so the store's secret never leaves it: one about an order
+  # this store does not have, and the same one as if replayed an hour later.
+  check "an unsigned notification is refused, whatever its body" \
+    "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+      -d '{"type":' "${site_url}/?rest_route=/cobro-inmediato/v1/notify")" "401"
+  # shellcheck disable=SC2016 # PHP code: the $variables are meant for PHP, not for the shell.
+  check "a signed notification is taken, and a replayed one is not" "$(wp eval '
+$key  = base64_decode( substr( \CobroInmediato\Connection::current()->notify_secret(), 6 ) );
+$send = static function ( int $at ) use ( $key ): string {
+	$charge  = "ch_" . str_repeat( "0", 32 );
+	$body    = wp_json_encode( array( "type" => "charge.paid", "charge_id" => $charge, "order_id" => "999999999", "order_key_hash" => str_repeat( "0", 64 ) ) );
+	$request = new WP_REST_Request( "POST", "/cobro-inmediato/v1/notify" );
+	$request->set_body( $body );
+	$request->set_header( "content-type", "application/json" );
+	$request->set_header( "webhook-id", "$charge.paid" );
+	$request->set_header( "webhook-timestamp", (string) $at );
+	$request->set_header( "webhook-signature", "v1," . base64_encode( hash_hmac( "sha256", "$charge.paid.$at.$body", $key, true ) ) );
+	$answer = rest_do_request( $request );
+	return $answer->get_status() . ":" . ( $answer->get_data()["result"] ?? "?" );
+};
+echo $send( time() ), " ", $send( time() - 3600 );' || true)" "200:ignored 401:not_verified"
+  check "the check of unpaid orders is on the scheduler, every five minutes" \
+    "$(wp eval 'echo wp_get_schedule( "cobro_inmediato_reconcile" );' || true)" "cobro_inmediato_five_minutes"
 else
   echo "skip - connecting a store, placing an order and its payment page (PEY_MODE is not 'fake': it would ask the real Pey)"
 fi

@@ -40,17 +40,25 @@ final class FakeWordPress {
 	/** @var array<string, array<string, mixed>> The REST routes registered, by namespace and route. */
 	public static array $routes = array();
 
+	/** @var array<string, array{at: int, interval: string}> The events on WP-Cron's schedule, by hook. */
+	public static array $cron = array();
+
+	/** @var list<array<string, mixed>> The arguments of every wc_get_orders() call. */
+	public static array $order_queries = array();
+
 	public static function reset(): void {
-		self::$options     = array();
-		self::$environment = 'production';
-		self::$requests    = array();
-		self::$answers     = array();
-		self::$orders      = array();
-		self::$queries     = array();
-		self::$locks       = array();
-		self::$log         = array();
-		self::$routes      = array();
-		$GLOBALS['wpdb']   = new FakeDatabase(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- There is no WordPress here: this is the stand-in.
+		self::$options       = array();
+		self::$environment   = 'production';
+		self::$requests      = array();
+		self::$answers       = array();
+		self::$orders        = array();
+		self::$queries       = array();
+		self::$locks         = array();
+		self::$log           = array();
+		self::$routes        = array();
+		self::$cron          = array();
+		self::$order_queries = array();
+		$GLOBALS['wpdb']     = new FakeDatabase(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- There is no WordPress here: this is the stand-in.
 	}
 
 	/**
@@ -97,6 +105,10 @@ class WP_HTTP_Response {
 		return $this->data;
 	}
 
+	public function get_status(): int {
+		return $this->status;
+	}
+
 	public function header( string $name, string $value ): void {
 		$this->headers[ $name ] = $value;
 	}
@@ -107,12 +119,33 @@ final class WP_REST_Response extends WP_HTTP_Response {
 
 final class WP_REST_Request {
 
-	/** @param array<string, mixed> $params */
-	public function __construct( private array $params = array(), private string $route = '' ) {
+	/**
+	 * @param array<string, mixed>  $params
+	 * @param array<string, string> $headers
+	 */
+	public function __construct(
+		private array $params = array(),
+		private string $route = '',
+		private string $method = 'GET',
+		private string $body = '',
+		private array $headers = array()
+	) {
 	}
 
 	public function get_param( string $name ): mixed {
 		return $this->params[ $name ] ?? null;
+	}
+
+	public function get_method(): string {
+		return $this->method;
+	}
+
+	public function get_body(): string {
+		return $this->body;
+	}
+
+	public function get_header( string $name ): ?string {
+		return $this->headers[ $name ] ?? null;
 	}
 
 	public function get_route(): string {
@@ -146,6 +179,11 @@ final class FakeLogger {
 	public function error( string $message, array $context = array() ): void {
 		FakeWordPress::$log[] = ( $context['source'] ?? '' ) . ': ' . $message;
 	}
+
+	/** @param array<string, mixed> $context */
+	public function warning( string $message, array $context = array() ): void {
+		FakeWordPress::$log[] = ( $context['source'] ?? '' ) . ': ' . $message;
+	}
 }
 
 function wc_get_logger(): FakeLogger {
@@ -154,6 +192,32 @@ function wc_get_logger(): FakeLogger {
 
 function wc_get_order( mixed $id ): WC_Order|false {
 	return is_int( $id ) && isset( FakeWordPress::$orders[ $id ] ) ? FakeWordPress::$orders[ $id ] : false;
+}
+
+/**
+ * @param array<string, mixed> $query
+ * @return list<WC_Order>
+ */
+function wc_get_orders( array $query ): array {
+	FakeWordPress::$order_queries[] = $query;
+	return array_values( FakeWordPress::$orders );
+}
+
+function wp_next_scheduled( string $hook ): int|false {
+	return FakeWordPress::$cron[ $hook ]['at'] ?? false;
+}
+
+function wp_schedule_event( int $at, string $interval, string $hook ): bool {
+	FakeWordPress::$cron[ $hook ] = array(
+		'at'       => $at,
+		'interval' => $interval,
+	);
+	return true;
+}
+
+function wp_clear_scheduled_hook( string $hook ): int {
+	unset( FakeWordPress::$cron[ $hook ] );
+	return 1;
 }
 
 /** @param array<string, mixed> $args */

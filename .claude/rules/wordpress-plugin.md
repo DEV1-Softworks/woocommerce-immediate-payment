@@ -50,11 +50,18 @@ paths:
   expired is final: cancel the order and send the buyer back to checkout; never reuse the
   order. Amounts go to the backend as text with two decimals, never as a float.
 - The backend tells the plugin what happened to a charge at
-  `/?rest_route=/cobro-inmediato/v1/notify` (`docs/notifications.md`): verify the signature
-  over the raw body with `notify_secret` before parsing, take each `webhook-id` once, match
-  the order by `charge_id` and `order_key_hash`, and apply a transition only from the state
-  it expects. `charge.extra_payment` adds a note and never changes an order's status. The
-  same transitions must also work from `GET /charges/{id}`: a notification can be late.
+  `/?rest_route=/cobro-inmediato/v1/notify` (`Rest\NotifyRoute`, `docs/notifications.md`).
+  The signature is verified over the raw body with `notify_secret` before anything decodes
+  it: the request is taken at `rest_pre_dispatch` and read with `get_body()`, never with
+  `get_param()` or `get_json_params()`. Unverified is a 401 whatever the body holds.
+- A notification is a reason to ask, never the evidence (`Notifications`): match the order
+  by `charge_id` and `order_key_hash`, read the charge with `OrderCharges::current()`, and
+  let that answer move the order. Never copy a status, an amount or a transaction id from a
+  notification onto an order. `charge.extra_payment` adds a note through
+  `OrderCharges::note_once()` and never changes an order's status.
+- The same must work with no notification at all: `Reconciler` reads the charge of every
+  order awaiting payment every five minutes. A new way to learn of a payment goes through
+  `OrderCharges::current()` or `apply()` too, never around them.
 - The payment link method is off by default and has its own setting, whose description
   says that a link can be paid by card and can still be paid after the order was cancelled.
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,

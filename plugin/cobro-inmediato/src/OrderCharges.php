@@ -29,6 +29,16 @@ final class OrderCharges {
 	public const META_STATUS     = '_cobro_inmediato_charge_status';
 	public const META_EXPIRES_AT = '_cobro_inmediato_expires_at';
 	public const META_APPLIED    = '_cobro_inmediato_applied_status';
+	public const META_NOTED      = '_cobro_inmediato_noted';
+
+	/** How many notes written once an order remembers. A charge has a handful at most. */
+	private const NOTED_KEPT = 50;
+
+	/**
+	 * Seconds after a charge's expiry in which the backend is expected to say how it ended:
+	 * it asks Pey about every instrument first, and then tells the store.
+	 */
+	public const GRACE_AFTER_EXPIRY = 1800;
 
 	/**
 	 * Constructor.
@@ -68,16 +78,17 @@ final class OrderCharges {
 	/**
 	 * The charge the order already has, read again from the backend and applied.
 	 *
-	 * @param \WC_Order $order The order.
+	 * @param \WC_Order $order   The order.
+	 * @param int|null  $timeout Seconds to wait for the backend, for a caller that has less time than usual.
 	 * @return Charge|null Null when the order has no charge yet.
 	 * @throws BackendException When the backend refuses, cannot be reached or answers about another order.
 	 */
-	public function current( \WC_Order $order ): ?Charge {
+	public function current( \WC_Order $order, ?int $timeout = null ): ?Charge {
 		$charge_id = $order->get_meta( self::META_CHARGE_ID );
 		if ( ! is_string( $charge_id ) || '' === $charge_id ) {
 			return null;
 		}
-		$charge = $this->client->get_charge( $charge_id );
+		$charge = $this->client->get_charge( $charge_id, $timeout );
 		if ( $charge->charge_id !== $charge_id || ! $this->is_of( $order, $charge ) ) {
 			throw BackendException::invalid_response();
 		}
@@ -134,6 +145,61 @@ final class OrderCharges {
 		} finally {
 			OrderLock::release( $order->get_id() );
 		}
+	}
+
+	/**
+	 * Adds a note to the order unless a note with the same key was added before.
+	 *
+	 * For what the backend may tell more than once and must be told to the merchant once.
+	 * It runs under the order's lock, with the order's meta read again from the database.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param string    $key   What makes the note one of a kind: the id of the notification.
+	 * @param string    $note  The note, for the merchant.
+	 * @return bool True when the order has the note, from now or from before. False when
+	 *              another request holds the order and this one should be tried again.
+	 */
+	public function note_once( \WC_Order $order, string $key, string $note ): bool {
+		if ( ! OrderLock::acquire( $order->get_id() ) ) {
+			return false;
+		}
+		try {
+			$order->read_meta_data( true );
+			$noted = $order->get_meta( self::META_NOTED );
+			$noted = is_array( $noted ) ? array_values( array_filter( $noted, 'is_string' ) ) : array();
+			if ( in_array( $key, $noted, true ) ) {
+				return true;
+			}
+			// The note first: if the request dies in between, a note twice is better than none.
+			$order->add_order_note( $note );
+			$noted[] = $key;
+			$order->update_meta_data( self::META_NOTED, array_slice( $noted, -self::NOTED_KEPT ) );
+			$order->save();
+			return true;
+		} finally {
+			OrderLock::release( $order->get_id() );
+		}
+	}
+
+	/**
+	 * Whether the order is still waiting for a charge that can end on its own.
+	 *
+	 * True from the moment the order has a charge until that charge reached a final status,
+	 * and no longer than a while after the time it was last seen to run out: a store that
+	 * lost its backend must not keep unpaid orders open for ever.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param int       $now   The current time, in seconds since the epoch.
+	 */
+	public static function awaits_its_charge( \WC_Order $order, int $now ): bool {
+		$charge_id  = $order->get_meta( self::META_CHARGE_ID );
+		$applied    = $order->get_meta( self::META_APPLIED );
+		$expires_at = $order->get_meta( self::META_EXPIRES_AT );
+		if ( ! is_string( $charge_id ) || '' === $charge_id || ( is_string( $applied ) && '' !== $applied ) ) {
+			return false;
+		}
+		$expires = is_string( $expires_at ) ? strtotime( $expires_at ) : false;
+		return false !== $expires && $now < $expires + self::GRACE_AFTER_EXPIRY;
 	}
 
 	/**

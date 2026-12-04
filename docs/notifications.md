@@ -84,6 +84,31 @@ plugin must not depend on them alone: it also asks `GET /v1/charges/{charge_id}`
 buyer is on the payment page and from its scheduled reconciler, and applies the same
 transitions from that answer.
 
+## What the plugin's receiver does
+
+It does all of the above, and is stricter in one way: **a notification is a reason to ask,
+not the evidence.** After verifying the signature and matching the order, the plugin reads
+the charge with its own signed `GET /v1/charges/{charge_id}` and moves the order by that
+answer. A `notify_secret` that leaked from a store's database is therefore not enough to
+mark an order as paid. The backend should expect one such request per delivery.
+
+| The plugin answers | When |
+| --- | --- |
+| `200` | Acted on, already acted on, of a `type` it does not know, or about no order it has |
+| `400` | Verified, but not a notification of this document: a field is missing or malformed |
+| `401` | Not verified: no or wrong signature, a timestamp more than five minutes off, a store that is not connected, a body over 16 KiB |
+| `503` | It could not read the charge from the backend, the charge is not yet what the notification says, or the order was busy. Deliver it again |
+
+- Step 2 is kept on the order, not in a table with a TTL: the final status applied to an
+  order is recorded in its meta, and so is the id of each `charge.extra_payment` and of an
+  `unverified` expiry already noted. A delivery repeated days later, after a redrive from
+  the dead-letter queue, still finds it there. Both are read and written under a lock of
+  the order.
+- From a notification's body the plugin uses the `type`, the three fields that match the
+  order, and, for the note of an extra payment only, `payment.transaction_id`,
+  `payment.amount` and `reason`. An order's status, transaction and amounts always come
+  from the charge it reads.
+
 ## Retries
 
 A delivery that fails is repeated after 30 seconds, then 1, 2, 4 and 8 minutes, then every
