@@ -23,5 +23,9 @@
       "function": "status",
       "auth": "none"
     }
+  ],
+  "credential_purposes": [
+    "pey_api_key",
+    "pey_webhook_secret"
   ]
 }
