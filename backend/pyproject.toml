@@ -7,15 +7,18 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "aws-lambda-powertools>=3",
     "boto3>=1.40",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
 dev = [
   "boto3-stubs[dynamodb]>=1.44.18",
+  "jsonschema>=4.23",
   "moto[dynamodb]>=5",
   "mypy>=1.19",
   "pytest>=9.0",
   "ruff>=0.15",
+  "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.uv]
