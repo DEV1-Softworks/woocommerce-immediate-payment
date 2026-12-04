@@ -44,6 +44,8 @@ the part of the code before the dot.
 | Order meta `_cobro_inmediato_charge_id` | The backend's id of the order's charge |
 | Order meta `_cobro_inmediato_charge_status`, `_cobro_inmediato_expires_at` | The charge as last seen |
 | Order meta `_cobro_inmediato_applied_status` | The final status already applied to the order |
+| Order meta `_cobro_inmediato_noted` | The ids of the notifications already written as a note on the order (the last 50) |
+| WP-Cron event `cobro_inmediato_reconcile` | The check of unpaid orders, every five minutes |
 
 `store_secret` signs the store's requests and `notify_secret` verifies the backend's
 notifications. Neither is a Pey credential. To keep them out of the database, define all
@@ -56,8 +58,8 @@ define( 'COBRO_INMEDIATO_STORE_SECRET', 'whsec_…' );
 define( 'COBRO_INMEDIATO_NOTIFY_SECRET', 'whsec_…' );
 ```
 
-Deleting the plugin removes both options. Orders keep their meta: it is part of the store's
-sales records.
+Deactivating the plugin takes the event off the schedule. Deleting it removes the event and
+both options. Orders keep their meta: it is part of the store's sales records.
 
 ## At checkout
 
@@ -168,6 +170,72 @@ new status. A request that cannot get the lock within five seconds changes nothi
 one holding it finishes the job. On a database without named locks the lock is skipped
 and the "applied" mark alone decides.
 
+## How an order learns of its payment
+
+Three ways, and none depends on another. All of them end in the same place: the store reads
+the charge from the backend with its own signed request, and `OrderCharges::apply()` moves
+the order by that answer, once.
+
+| How | When |
+| --- | --- |
+| The payment page | Every three seconds while the buyer has it open |
+| The backend's notification | Seconds after Pey confirms the payment, or after the charge expires |
+| The scheduled check | Every five minutes, for every order still awaiting payment |
+
+The buyer coming back to the order-received page of an order that still awaits payment, as
+after paying through a payment link, also asks once before the page is shown.
+
+### Notifications
+
+The backend posts to `/?rest_route=/cobro-inmediato/v1/notify`
+([notifications.md](notifications.md)). The route is public; its credential is the
+signature.
+
+1. **Verified, then read.** The signature is checked over the raw body with `notify_secret`,
+   and the timestamp must be within five minutes. Nothing decodes the body before that:
+   the request is taken at `rest_pre_dispatch`, ahead of WordPress's own reading of a JSON
+   body. Anything not verified gets a `401`, whatever it contains.
+2. **Matched.** The order must be one of this gateway, hold the charge the notification
+   names, and have an order key with the hash it names. Otherwise the answer is `200` and
+   nothing happens.
+3. **Confirmed.** The store reads the charge from the backend. The order moves by that
+   answer, never by the notification: a leaked `notify_secret` cannot mark an order as
+   paid. If the backend cannot be reached the answer is `503` and the backend delivers
+   again later.
+4. **Once.** The same notification any number of times changes the order once.
+
+`charge.extra_payment` (a second payment of a QR, or a payment after expiry) adds a note
+for the merchant with Pey's transaction id and the amount, once per payment, and never
+changes the order's status. The money is in the merchant's Pey account, and a refund is
+theirs to make there.
+
+### The scheduled check
+
+`cobro_inmediato_reconcile` runs every five minutes on WP-Cron. It takes the fifty oldest
+orders of this gateway that are `pending` or `failed`, reads each one's charge, and stops
+early when the backend cannot be reached or after twenty seconds. A store that received no
+notification at all still completes a paid order within about five minutes.
+
+WP-Cron only runs when the site has visitors. On a store with little traffic, run it from
+the system's cron, which is what the local stack does:
+
+```sh
+*/1 * * * * wp --path=/var/www/html cron event run --due-now --quiet
+```
+
+### WooCommerce's "Hold stock" setting
+
+WooCommerce cancels unpaid orders after the minutes set in WooCommerce > Settings >
+Products > Inventory > Hold stock (60 by default). It knows nothing of the charge, so the
+plugin keeps it away from an order whose charge can still be paid, and for thirty minutes
+after that charge ran out: the charge's own expiry cancels the order. A charge can live up
+to 26 minutes when the buyer keeps switching method. With "Hold stock" below 30 the stock
+reserved at checkout is released before the charge ends, and the last unit can be sold
+twice: keep it at 30 or more.
+
+Stock itself is WooCommerce's: it is reduced when a payment completes the order or puts it
+on hold, and an order cancelled by an expired charge never had its stock reduced.
+
 ## Settings
 
 WooCommerce > Settings > Payments > Cobro Inmediato: enable the method, its title and
@@ -177,11 +245,10 @@ Pey, so it can still be paid after its order was cancelled.
 
 ## Not built yet
 
-- Receiving the backend's notifications ([notifications.md](notifications.md)) and the
-  scheduled reconciler. Until then an order moves only while its payment page is open, or
-  when its buyer submits it again.
 - The connection wizard, the order meta box and the Spanish translation. The payment page's
-  texts are in English until then.
+  texts and the order notes are in English until then.
+- Simulating a payment on the local stack. Until then a local order is paid by hand, with
+  the backend's own code.
 
 ## Development
 
@@ -193,10 +260,13 @@ make test-plugin    # PHPUnit; needs no WordPress
 
 The unit tests replace WordPress with a few fakes (`tests/fakes/`). They cover the request
 signature against the vector the backend's tests use, the client, the connection, what a
-charge does to an order, the order's lock and the payment page's routes. `make up` connects
-the local store to the local backend against the fake Pey, and `make smoke` then places an
-order through the real gateway, loads its payment page and asks its routes with and without
-the order key.
+charge does to an order, the order's lock, the payment page's routes, the verification of a
+notification against the vector the backend's tests send, the receiver and the scheduled
+check. `make up` connects the local store to the local backend against the fake Pey, and
+`make smoke` then places an order through the real gateway, loads its payment page, asks
+its routes with and without the order key, and sends the receiver an unsigned, a signed and
+a replayed notification. The local stack runs WP-Cron from its `cron` service once a
+minute, because WordPress cannot reach its own address from inside its container.
 
 A third-party script goes in `assets/lib/<name>/`, unmodified, with a `README.md` that says
 where it came from, its version, its checksum and its license. Not in a folder named

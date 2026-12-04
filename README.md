@@ -10,9 +10,9 @@ is confirmed. Each store charges into its own Pey account.
 > **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
 > land one pull request at a time: so far the backend can connect a store, authenticate its
 > requests, create charges at Pey, confirm their payments and notify the store, and the
-> plugin offers the payment method at checkout, creates the order's charge and shows the
-> payment page (QR, request to a phone, countdown). Receiving the backend's notifications
-> comes next.
+> plugin offers the payment method at checkout, creates the order's charge, shows the
+> payment page (QR, request to a phone, countdown), receives the backend's notifications
+> and checks unpaid orders on a schedule. The connection wizard comes next.
 
 ## How it is built
 
@@ -41,7 +41,8 @@ make up
 It serves the store at http://localhost:8080 in Mexican Spanish, with prices in MXN and three
 sample products ($1, $50 and $500). The plugin directory is mounted into the container, so
 edits to the PHP files apply on the next page load. Every email the store sends is caught by
-Mailpit at http://localhost:8025.
+Mailpit at http://localhost:8025, and WordPress's scheduled events are run once a minute by
+the `cron` service.
 
 The same command starts a local copy of the backend at http://localhost:8787: the Lambda
 handlers behind a small HTTP adapter that feeds them API Gateway events, with DynamoDB Local
