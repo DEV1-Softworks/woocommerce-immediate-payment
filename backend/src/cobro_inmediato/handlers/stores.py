@@ -24,16 +24,17 @@ from aws_lambda_powertools.event_handler import APIGatewayHttpResolver, Response
 from aws_lambda_powertools.logging import correlation_paths
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from cobro_inmediato.api import ApiError, error_response, guarded, json_object, json_response
+from cobro_inmediato.api import (
+    ApiError,
+    error_response,
+    guarded,
+    json_object,
+    json_response,
+    signed_request,
+)
 from cobro_inmediato.credentials import CredentialError, CredentialKind, credential_vault
 from cobro_inmediato.secret import Secret
-from cobro_inmediato.store_auth import (
-    BodyMismatchError,
-    is_signing_secret,
-    new_secret,
-    raw_body,
-    signed_body,
-)
+from cobro_inmediato.store_auth import is_signing_secret, new_secret, raw_body
 from cobro_inmediato.stores import (
     InvalidOnboardingCodeError,
     Store,
@@ -187,16 +188,7 @@ def replace_pey_credentials(store_id: str) -> Response[str]:
 
 def _signed_by(store_id: str) -> tuple[Store, bytes]:
     """The store that signed this request and its body, if it is the store in the path."""
-    signer: str | None = None
-    body = b""
-    try:
-        signer, body = signed_body(app.current_event.raw_event)
-    except BodyMismatchError:
-        signer = None
-    if signer is None:
-        raise ApiError(
-            HTTPStatus.UNAUTHORIZED, "body_not_signed", "The body does not match its signature."
-        )
+    signer, body = signed_request(app.current_event.raw_event)
     if signer != store_id:
         raise ApiError(HTTPStatus.FORBIDDEN, "forbidden", "A store can only act on itself.")
     store = store_directory().get_store(signer)

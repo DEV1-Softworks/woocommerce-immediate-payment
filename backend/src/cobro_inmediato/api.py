@@ -9,6 +9,8 @@ from typing import Any
 
 from aws_lambda_powertools.event_handler import Response
 
+from cobro_inmediato.store_auth import BodyMismatchError, signed_body
+
 JSON = "application/json"
 # Responses can carry secrets (connect, rotate): no cache may keep them.
 NO_STORE = {"Cache-Control": "no-store"}
@@ -90,6 +92,25 @@ def json_object(
         raise ApiError(HTTPStatus.BAD_REQUEST, "invalid_request", problem)
     result: dict[str, Any] = decoded
     return result
+
+
+def signed_request(event: dict[str, Any]) -> tuple[str, bytes]:
+    """The store that signed this request and its body, once the body is known to be signed.
+
+    For the first line of every route behind the store authorizer, before anything is
+    parsed. The authorizer vouched for a hash; this compares the body with it.
+    """
+    signer: str | None = None
+    body = b""
+    try:
+        signer, body = signed_body(event)
+    except BodyMismatchError:
+        signer = None
+    if signer is None:
+        raise ApiError(
+            HTTPStatus.UNAUTHORIZED, "body_not_signed", "The body does not match its signature."
+        )
+    return signer, body
 
 
 def guarded(
