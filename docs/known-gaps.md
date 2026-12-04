@@ -36,7 +36,22 @@ question below lets us replace the assumption with the documented behaviour.
    also polls Pey for charges that are still pending, so a lost webhook only delays an order.
 5. **One webhook URL per API key.** The docs state this. A store must therefore give the
    plugin an API key that no other integration uses, or the other integration stops
-   receiving events. The secret is shown only after the URL is saved in the portal.
+   receiving events. The secret is shown only after the URL is saved in the portal, and
+   the URL names the store (`/v1/pey/webhooks/{store_id}`), so the store has to know its
+   id before it can hand over the secret. *Design:* the onboarding code carries the id.
+   The operator's CLI allocates the `store_id` and prints the code as `<store_id>.<secret>`
+   (only a hash of it is stored). The plugin works out the webhook URL from the backend URL
+   and the code, with no call to the backend, and shows it. The administrator saves it in
+   the Pey portal and copies the secret Pey then reveals, and the plugin sends the code, the
+   API key and the webhook secret in a single connect request. Both credentials still travel
+   once, in that request, and a store is never half connected. Two consequences:
+   - A webhook secret typed wrongly cannot be detected at connect time: Pey offers nothing
+     to check it against. It shows up as failed signatures on the first webhooks. The
+     backend records that on the store, the plugin warns the administrator, and payments
+     are still confirmed by polling (gap 4). The administrator then replaces the secret
+     through a store-authenticated endpoint, the same one used after rotating it in Pey.
+   - Events that Pey sends between saving the URL and connecting meet a store that does
+     not exist yet and are answered with a 404. Whether Pey redelivers them is gap 4.
 6. **Event schemas.** The `webhooks` section of `openapi.json` is empty; payloads are
    described only in prose pages. *Assumption:* parse leniently, require only the fields we
    act on, ignore unknown event types with a 2xx.

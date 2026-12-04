@@ -42,6 +42,11 @@ live in `docs/known-gaps.md`.
 - Configured by hand in the Pey portal, per API key. **One API key has exactly one webhook
   URL**, and the `whsec_…` secret is shown only after that URL is saved. The secret can be
   rotated in the portal at any time.
+- Onboarding order, because of the above: the onboarding code is `<store_id>.<secret>`, so
+  the plugin derives the webhook URL from it without calling the backend; the administrator
+  saves the URL in Pey, then enters the API key and the revealed secret; one connect request
+  carries code, key and secret. Never split the credentials across requests, and never
+  add an endpoint that tells whether an onboarding code is valid before connect.
 - Signed with Standard Webhooks. `webhook-id` is the dedup key.
 - `codi.qr.payment_received`: `amount`, `codiQrId`, `transactionId`, `concept`, `numRef`,
   `datePaid`, `apiKeyId`, `metadata`. One event per payment of the QR.
