@@ -7,8 +7,9 @@ A buyer pays a WooCommerce order from their banking app by scanning a QR code, a
 push notification, or opening a payment link, and the order is marked paid when the payment
 is confirmed. Each store charges into its own Pey account.
 
-> **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). The
-> repository currently holds the project scaffold; features land one pull request at a time.
+> **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
+> land one pull request at a time: so far the backend can connect a store and authenticate
+> its requests, and the plugin is still a scaffold.
 
 ## How it is built
 
@@ -18,8 +19,9 @@ is confirmed. Each store charges into its own Pey account.
   Every call to Pey and every Pey webhook goes through here.
 - `infra/`: the AWS CDK app (Python) that deploys everything.
 - `docker/`: the local store used for development and demos.
-- `docs/`: documentation: [how store credentials are stored](docs/credential-storage.md)
-  and the [known gaps in the Pey API docs](docs/known-gaps.md).
+- `docs/`: documentation: [connecting a store and signing its requests](docs/store-api.md),
+  [how store credentials are stored](docs/credential-storage.md) and the
+  [known gaps in the Pey API docs](docs/known-gaps.md).
 
 ## Local store
 
@@ -43,7 +45,8 @@ The first `make up` generates the administrator password and prints it once; sav
 Later runs change nothing and print no password.
 
 ```sh
-make smoke                    # check the running store is set up as expected
+make smoke                    # check the running store and backend are set up as expected
+make onboarding-code          # issue a code that connects a store to the local backend
 make wp CMD="plugin list"     # run any WP-CLI command in the store
 make down                     # stop the store, keep its data
 make reset                    # stop it and delete its data

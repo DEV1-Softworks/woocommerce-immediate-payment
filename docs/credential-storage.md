@@ -1,14 +1,17 @@
 # How store credentials are stored
 
 Each store hands the backend two secrets when it connects: its Pey API key and its Pey
-webhook secret. This page describes where they live from then on, who can read them, and
-what an operator has to know to keep them safe.
+webhook secret. The backend issues two more for the store itself: `store_secret`, which
+signs the store's requests, and `notify_secret`, which signs the backend's notifications to
+the store ([Connecting a store](store-api.md)). All four are stored the same way. This page
+describes where they live, who can read them, and what an operator has to know to keep
+them safe.
 
 ## Where a credential exists
 
 | Place | Form |
 | --- | --- |
-| The connect request, in transit | Plaintext over TLS, once |
+| The connect request and its answer, in transit | Plaintext over TLS, once |
 | DynamoDB | A KMS ciphertext, in the item `STORE#<store_id>` / `CREDENTIAL#<purpose>` |
 | The memory of one Lambda invocation | Plaintext, for the call that needs it |
 
@@ -28,8 +31,8 @@ Every call carries an **encryption context** of exactly two pairs:
 { "store_id": "<the store>", "purpose": "pey_api_key" }
 ```
 
-`purpose` is `pey_api_key` or `pey_webhook_secret`; the list lives in
-`backend/src/cobro_inmediato/deployment.json`. KMS only decrypts when the context matches
+`purpose` is `pey_api_key`, `pey_webhook_secret`, `store_secret` or `notify_secret`; the
+list lives in `backend/src/cobro_inmediato/deployment.json`. KMS only decrypts when the context matches
 the one used to encrypt, so a ciphertext copied into another store's item, or into the slot
 of the other credential, is useless there. Decryption also names the key, so a ciphertext
 made under any other key is refused.
@@ -48,8 +51,8 @@ The KMS key policy (`infra/stacks/credentials_key.py`) decides, and nothing else
   `AdministratorAccess` does not decrypt a credential.
 - **Each Lambda function that needs the key** is named in the policy by its role, with one
   statement per action, limited to the purposes it handles and to the encryption context
-  above. A function that verifies Pey webhooks can be allowed to decrypt webhook secrets
-  without being able to decrypt API keys.
+  above. Today the authorizer may decrypt `store_secret` and nothing else, and the function
+  that connects stores may encrypt all four purposes and decrypt none.
 - **The break-glass role** may decrypt, and do nothing else with the key. It exists for a
   person who has to read a credential by hand during an incident; see
   [Breaking glass](#breaking-glass).

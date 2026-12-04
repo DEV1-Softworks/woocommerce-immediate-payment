@@ -30,7 +30,14 @@ paths:
   bundling through `TEST_CONTEXT` in `tests/support.py`; reuse it in new tests.
 - The table and the KMS key are retained on stack deletion unless `-c retainData=false`.
 - DynamoDB: one on-demand table, point-in-time recovery on, TTL on the `ttl` attribute.
-- HTTP API: throttling, payload limits and the Lambda authorizer on every store route.
+- HTTP API: throttling, payload limits and the Lambda authorizer on every store route. The
+  authorizer and its identity headers come from `deployment.json`. Keep its result cache at
+  0 seconds: a signature and its request id are good for one request.
+- Table access goes through `_allow_items(function, actions, partitions)` in `BackendStack`,
+  which limits a role to item families by `dynamodb:LeadingKeys`. Never `table.grant*`, and
+  no `Scan` or `Query` for a function unless its statement cannot reach other stores' items.
+  `tests/test_backend_stack.py` lists the exact permissions of every function: update it in
+  the same commit as the grant.
 - Queues have a DLQ. Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
 - When `cdk synth` reports unconfigured feature flags, set them explicitly in `cdk.json`.
 - Test security-relevant properties with `aws_cdk.assertions` (encryption, IAM scope, PITR,

@@ -10,8 +10,9 @@ paths:
 - `make lint-backend` (ruff, ruff format, mypy --strict) and `make test-backend` (pytest) must
   pass. Ruff is configured in the root `ruff.toml`. No `# type: ignore` without an error code.
 - Layout: application code in `src/cobro_inmediato/`, the Pey client in `src/pey_client/`,
-  tests in `tests/`, operator CLIs in `scripts/`. Everything under `src/` is bundled into the
-  Lambda package; `local_adapter/` (the local stand-in for API Gateway) is not.
+  tests in `tests/` (shared fixtures in `tests/support.py`), operator CLIs in `scripts/`.
+  Everything under `src/` is bundled into the Lambda package; `local_adapter/` (the local
+  stand-in for API Gateway and its authorizer) is not.
 - `src/cobro_inmediato/deployment.json` is the single description of the table keys, the
   functions and the HTTP routes. CDK and the local adapter both read it. To add an endpoint:
   add the route (and the function, if new) there, write `handlers/<function>.py` exposing
@@ -42,14 +43,29 @@ paths:
 - `tests/contract/` checks the client and the fake against `pey-openapi.json`, an unmodified
   copy of Pey's spec. When a Pey call or the fake changes, extend those tests. Refresh the
   snapshot with `make pey-spec-diff` as the guide, and bump `SPEC_VERSION`.
+- Store routes (`"auth": "store"` in `deployment.json`) sit behind the Lambda authorizer
+  (`handlers/authorizer.py`), which never sees the body: it verifies the signature over the
+  method, path and body hash (`store_auth.py`, `docs/store-api.md`). The function behind
+  must call `store_auth.signed_body(event)` before parsing, take the store id from its
+  result and refuse a path that names another store. Never read the body of a store route
+  any other way, and never cache the authorizer's answer.
+- HTTP helpers in `cobro_inmediato/api.py`: decode bodies with `json_object` (size limit,
+  exact field list), refuse with `ApiError`, and wrap every `handler` in `guarded(...)`, so
+  an unexpected exception reaches the log as a class and a line, without its message. A new
+  error class goes in `safe=` only if its message can never hold request data.
+- Stores (`cobro_inmediato/stores.py`): `store_directory()` owns the `STORE#`, `ONBOARDING#`
+  and `NONCE#` items. An onboarding code is a `Secret`, only its hash is stored, and every
+  way it can be wrong gets the same answer. Writes that belong together go in one
+  transaction, with credentials sealed by `CredentialVault.seal`.
 - Store credentials (`cobro_inmediato/credentials.py`): `credential_vault()` is the only way
-  to store or read a Pey API key or webhook secret; they are `CREDENTIAL#<purpose>` items
-  under their `STORE#`. `get` is one `kms:Decrypt` per call, by design: never cache its
-  result or keep it in a module global. Wrap any secret in `Secret` the moment it enters the
-  process and call `reveal()` inline where it is consumed (`create_pey_client(secret.reveal())`),
-  not into a local variable: tracebacks carry locals. A new kind of credential is a new
-  `CredentialKind` plus its purpose in `deployment.json`. Never chain a botocore exception
-  to an error: it holds the request.
+  to store or read a Pey API key, a Pey webhook secret, a `store_secret` or a
+  `notify_secret`; they are `CREDENTIAL#<purpose>` items under their `STORE#`. `get` is one
+  `kms:Decrypt` per call, by design: never cache its result or keep it in a module global.
+  Wrap any secret in `Secret` the moment it enters the process and call `reveal()` inline
+  where it is consumed (`create_pey_client(secret.reveal())`), not into a local variable:
+  tracebacks carry locals. A new kind of credential is a new `CredentialKind` plus its
+  purpose in `deployment.json`. Never chain a botocore exception to an error: it holds the
+  request.
 - State changes that must happen once (charge creation, webhook dedup, nonces, status
   transitions) use DynamoDB conditional writes, not read-then-write.
 - Single table. Item families: `STORE#`, `CHARGE#`, `ORDER#{store}#{order}`, `WEBHOOK#`
