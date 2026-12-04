@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the environment started by `make up` is the one we expect: WordPress in es_MX,
 # WooCommerce in MXN, the three sample products, the plugin active, pages served over HTTP,
-# outgoing mail landing in Mailpit, and the local backend up with its table and reachable
-# from WordPress. Run it with `make smoke`.
+# outgoing mail landing in Mailpit, and the local backend up with its table and its KMS key
+# and reachable from WordPress. Run it with `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -89,6 +89,33 @@ check "backend table exists in DynamoDB Local"   "$("${compose[@]}" exec -T back
 import os, boto3
 table = boto3.client("dynamodb").describe_table(TableName=os.environ["TABLE_NAME"])["Table"]
 print(table["TableStatus"], len(table["GlobalSecondaryIndexes"]))')" "ACTIVE 1"
+# A throwaway value goes through the vault the handlers use: it must come back, sit in the
+# table as ciphertext only, and refuse to decrypt for another store.
+check "backend encrypts store credentials with the local KMS" "$("${compose[@]}" exec -T backend python -c '
+import os, secrets, boto3
+from cobro_inmediato.credentials import (
+    CredentialKind, CredentialUnreadableError, credential_vault,
+)
+from cobro_inmediato.secret import Secret
+
+kind, value = CredentialKind.PEY_API_KEY, secrets.token_urlsafe(24)
+table, dynamodb = os.environ["TABLE_NAME"], boto3.client("dynamodb")
+vault = credential_vault()
+key = lambda store: {"pk": {"S": f"STORE#{store}"}, "sk": {"S": f"CREDENTIAL#{kind.value}"}}
+try:
+    vault.put("smoke_a", kind, Secret(value))
+    item = dynamodb.get_item(TableName=table, Key=key("smoke_a"))["Item"]
+    print("round-trip" if vault.get("smoke_a", kind).reveal() == value else "MISMATCH", end=" ")
+    print("PLAINTEXT-STORED" if value in repr(item) else "ciphertext-only", end=" ")
+    dynamodb.put_item(TableName=table, Item={**item, **key("smoke_b")})
+    try:
+        vault.get("smoke_b", kind)
+        print("READABLE-BY-ANOTHER-STORE")
+    except CredentialUnreadableError:
+        print("bound-to-its-store")
+finally:
+    vault.delete("smoke_a", kind)
+    vault.delete("smoke_b", kind)' || true)" "round-trip ciphertext-only bound-to-its-store"
 check "WordPress can reach the backend"   "$("${compose[@]}" exec -T wordpress curl -sS http://backend:8787/v1/health || true)"   '{"status":"ok"}'
 
 echo

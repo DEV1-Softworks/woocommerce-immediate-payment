@@ -112,6 +112,23 @@ services:
       retries: 24
       start_period: 10s
 
+  # Stands in for AWS KMS: encrypts the credentials a store hands over when it connects.
+  # Its keys live in the volume. Lose the volume and every stored credential is unreadable,
+  # exactly as with a deleted KMS key, so `make reset` wipes it together with the table.
+  kms:
+    image: nsmithuk/local-kms:3.12.0
+    restart: unless-stopped
+    environment:
+      KMS_REGION: us-east-1
+    volumes:
+      - kms:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
   # The same handlers that run in AWS Lambda, reached by WordPress at http://backend:8787.
   # After editing backend code: docker compose -f docker/compose.yml restart backend
   backend:
@@ -122,12 +139,17 @@ services:
     depends_on:
       dynamodb-local:
         condition: service_healthy
+      kms:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${COBRO_BACKEND_PORT:-8787}:8787"
     environment:
       TABLE_NAME: cobro-inmediato-local
-      # DynamoDB Local accepts any credentials; these keep boto3 away from real ones.
+      # The alias of the key that the backend creates in the local KMS when it starts.
+      CREDENTIALS_KEY_ID: alias/cobro-inmediato-local
+      # The local services accept any credentials; these keep boto3 away from real ones.
       AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      AWS_ENDPOINT_URL_KMS: http://kms:8080
       AWS_DEFAULT_REGION: us-east-1
       AWS_ACCESS_KEY_ID: local
       AWS_SECRET_ACCESS_KEY: local
@@ -154,3 +176,4 @@ volumes:
   db:
   wordpress:
   dynamodb:
+  kms:
