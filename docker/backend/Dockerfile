@@ -19,9 +19,10 @@ WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
-# Compose bind-mounts these two directories over the copies, so edits need only a restart.
+# Compose bind-mounts these directories over the copies, so edits need only a restart.
 COPY backend/src ./src
 COPY backend/local_adapter ./local_adapter
+COPY backend/scripts ./scripts
 
 USER nobody
 EXPOSE 8787

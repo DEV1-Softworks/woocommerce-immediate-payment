@@ -156,9 +156,12 @@ services:
       POWERTOOLS_SERVICE_NAME: local
       # "fake" answers Pey calls from an in-process fake, so no real money moves.
       PEY_MODE: ${COBRO_PEY_MODE:-fake}
+      # The local store is on plain http. The backend refuses this setting in AWS.
+      ALLOW_HTTP_STORE_URLS: "1"
     volumes:
       - ../backend/src:/app/src:ro
       - ../backend/local_adapter:/app/local_adapter:ro
+      - ../backend/scripts:/app/scripts:ro
     healthcheck:
       test:
         - CMD
