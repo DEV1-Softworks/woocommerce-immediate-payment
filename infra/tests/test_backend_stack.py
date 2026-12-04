@@ -8,9 +8,8 @@ from aws_cdk.assertions import Match, Template
 
 from stacks.backend_code import load_deployment
 from stacks.backend_stack import BackendStack
-
-# Docker bundling and asset copying are skipped: these tests only read the template.
-TEST_CONTEXT = {"aws:cdk:bundling-stacks": [], "aws:cdk:disable-asset-staging": True}
+from stacks.credentials_key import ADMIN_ACTIONS
+from tests.support import TEST_CONTEXT
 
 
 def _stack(**kwargs: Any) -> BackendStack:
@@ -108,13 +107,28 @@ def test_credentials_key_rotates(template: Template) -> None:
     )
 
 
-def test_no_function_can_use_the_credentials_key_yet(template: Template) -> None:
+def test_nobody_can_use_the_credentials_key_yet(template: Template) -> None:
+    """Until a function is named, the key policy holds the administrative statement alone.
+
+    ``test_credentials_key.py`` covers what naming a function adds.
+    """
+    keys = template.find_resources("AWS::KMS::Key")
+    statements = next(iter(keys.values()))["Properties"]["KeyPolicy"]["Statement"]
+
+    assert [statement["Sid"] for statement in statements] == ["AccountAdministersTheKey"]
+    assert sorted(statements[0]["Action"]) == sorted(ADMIN_ACTIONS)
     for policy in template.find_resources("AWS::IAM::Policy").values():
         for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
             actions = statement["Action"]
             actions = [actions] if isinstance(actions, str) else actions
 
             assert not any(action.startswith("kms:") for action in actions)
+
+
+def test_credentials_key_alias_carries_the_stack_name(template: Template) -> None:
+    template.has_resource_properties(
+        "AWS::KMS::Alias", {"AliasName": "alias/TestBackend/store-credentials"}
+    )
 
 
 # --- HTTP API ----------------------------------------------------------------

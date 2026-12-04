@@ -26,11 +26,13 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+mypy_path = "."
+explicit_package_bases = true
 files = ["app.py", "stacks", "tests"]
 
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
 xfail_strict = true
