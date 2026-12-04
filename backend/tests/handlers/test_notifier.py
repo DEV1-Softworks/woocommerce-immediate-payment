@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -155,6 +156,25 @@ def test_a_payment_reaches_the_store_from_pey_s_webhook_to_the_plugin(
     assert told["status"] == "paid"
     assert told["payment"]["transaction_id"] == payment.transaction_id
     assert request.headers["webhook-signature"] == signature_of(request, store.notify_secret)
+
+
+def test_the_vector_the_plugin_s_tests_verify_is_what_the_notifier_sends(
+    backend: Backend, store: ConnectedStore, site: Site, clock: Clock
+) -> None:
+    # The plugin checks its receiver against this file. If this test needs another vector,
+    # the plugin needs it too (plugin/cobro-inmediato/tests/NotificationSignatureTest.php).
+    vector = json.loads(
+        (Path(__file__).parent.parent / "vectors" / "notification.json").read_text("utf-8")
+    )
+    backend.vault.put(store.store_id, CredentialKind.NOTIFY_SECRET, Secret(vector["notify_secret"]))
+    clock.now = datetime.fromtimestamp(int(vector["headers"]["webhook-timestamp"]), UTC)
+    notify(store.store_id, vector["headers"]["webhook-id"], json.loads(vector["body"]))
+
+    backend.work(queues.NOTIFICATIONS)
+
+    [request] = site.requests
+    assert request.content == vector["body"].encode()
+    assert {name: request.headers[name] for name in vector["headers"]} == vector["headers"]
 
 
 def test_the_secret_is_read_for_each_delivery_so_a_rotation_takes_effect_at_once(
