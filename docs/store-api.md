@@ -40,7 +40,7 @@ Pey stays valid. A newer code for the same store cancels the older one.
 
 ## Endpoints
 
-All under `/v1`. Bodies are JSON objects of at most 8 KiB with exactly the fields listed:
+The endpoints for charges are in [charges.md](charges.md). All under `/v1`. Bodies are JSON objects of at most 8 KiB with exactly the fields listed:
 an unknown field is refused. Every answer carries `Cache-Control: no-store`.
 
 ### `POST /stores/connect`

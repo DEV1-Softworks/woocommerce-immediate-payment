@@ -20,9 +20,10 @@ from stacks.backend_code import load_deployment
 from stacks.backend_function import BackendFunction
 from stacks.credentials_key import CredentialsKey
 
-# Functions that need longer than the default. "stores" asks Pey whether an API key is good,
-# within the Pey client's own 15-second budget; API Gateway gives up at 30.
-FUNCTION_TIMEOUTS = {"stores": Duration.seconds(29)}
+# Functions that need longer than the default: they call Pey, within the Pey client's own
+# 15-second budget, and API Gateway gives up at 30. "charges" must outlive its call to Pey
+# to record what Pey answered: a POST to Pey is never sent twice.
+FUNCTION_TIMEOUTS = {"stores": Duration.seconds(29), "charges": Duration.seconds(29)}
 
 # Requests per second allowed across the whole API, and the burst above it.
 THROTTLE_RATE_LIMIT = 50
@@ -229,6 +230,14 @@ class BackendStack(Stack):
             ["STORE#*"],
         )
         self.credentials_key.allow(stores, encrypt=deployment.credential_purposes)
+
+        # Creates charges: claims the order, calls Pey with the store's key, records the
+        # outcome. It reads the store for its key and its URL and changes nothing of it.
+        charges = self.functions["charges"]
+        self._allow_items(charges, ["dynamodb:GetItem"], ["STORE#*", "ORDER#*", "CHARGE#*"])
+        self._allow_items(charges, ["dynamodb:PutItem"], ["ORDER#*", "CHARGE#*"])
+        self._allow_items(charges, ["dynamodb:UpdateItem"], ["CHARGE#*"])
+        self.credentials_key.allow(charges, decrypt=["pey_api_key"])
 
         # --- Outputs ---------------------------------------------------------
 

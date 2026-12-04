@@ -8,8 +8,11 @@ These apply to every change in every component.
    through `CredentialVault`, carry them as `Secret`, and never cache one. They never reach WordPress (options,
    transients, post or order meta, logs), nor logs, traces, metrics, error messages or CDK
    outputs. Tests must assert that the key never appears in captured logs.
-2. **No POST retries to Pey.** Pey has no idempotency keys, so a retried POST can create a
-   second charge. Idempotency is local: DynamoDB conditional writes.
+2. **No POST retries to Pey, and no duplicate charges.** Pey has no idempotency keys and
+   cannot cancel anything, so a retried POST is a second thing the buyer can pay.
+   Idempotency is local: one charge per order and one POST per instrument, both guarded by
+   DynamoDB conditional writes made before Pey is called. An unknown outcome is recorded,
+   never retried. An expired charge is discarded, never reopened: the buyer starts over.
 3. **Confirm before fulfilling.** A webhook payload alone never marks a charge paid. Call
    `GET /transaction/{id}` and check that the transaction belongs to the charge, that the
    amount matches and that its status is `PAID`.

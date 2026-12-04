@@ -81,13 +81,20 @@ question below lets us replace the assumption with the documented behaviour.
 
 11. **No cancel, void or refund.** A QR, push request or payment link cannot be cancelled
     through the API, and no refund endpoint exists. A QR can be paid more than once until it
-    expires, and a payment link never expires. So money can arrive for a charge we already
-    expired or replaced, or twice for the same order. *Assumption:* such a payment is still
-    confirmed and recorded, the order is put on hold with a note for the merchant, and any
+    expires, and a payment link never expires. So money can arrive twice for the same order,
+    or for a charge that already expired. *Decision (owner, 2026-12-04):* duplicate charges
+    are not acceptable and an expired charge is discarded; the buyer starts over with a new
+    order. The backend therefore creates one charge per order and asks Pey for each
+    instrument once ([charges.md](charges.md)), and gives every instrument Pey's minimum
+    life. Still to be built, with the confirmation of payments: asking Pey whether a charge
+    was paid before expiring it, and recording what Pey still allows (a QR paid twice, a
+    link paid late) without ever applying it to an order. The merchant is told, and any
     refund is manual, outside the plugin.
 12. **Payment links accept cards.** If the store's key also has a card account, the buyer
     can pay a link by card, and a fee may be added on top. No parameter restricts a link to
-    CoDi. *Assumption:* accepted as is and documented for merchants.
+    CoDi. *Decision (owner, 2026-12-04):* because of this and of gap 11, the payment link
+    method is off unless the merchant turns it on in the plugin's settings, where both
+    caveats are spelled out.
 
 ## Limits and formats
 
@@ -105,9 +112,11 @@ question below lets us replace the assumption with the documented behaviour.
     URL that is not HTTPS is refused.
 16. **Outcome of a failed POST.** With no idempotency keys and no way to look up a QR, a
     push request or a link by our own reference, a POST that times out or returns a 5xx may
-    or may not have created the resource. *Assumption:* it is never retried. The charge
-    fails, and because every charge carries our `charge_id` in `metadata`, a payment that
-    still arrives for it can be matched and reported to the merchant.
+    or may not have created the resource. *Assumption:* it is never retried. The instrument
+    is recorded as `pey_outcome_unknown`, and because every instrument carries our
+    `charge_id` in `metadata`, a payment that still arrives for it can be matched. A push
+    request in that state may be on the buyer's phone, so no second push is sent until it
+    would have expired.
 
 ## Testing
 
