@@ -9,7 +9,8 @@ is confirmed. Each store charges into its own Pey account.
 
 > **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
 > land one pull request at a time: so far the backend can connect a store, authenticate its
-> requests and create charges at Pey, and the plugin is still a scaffold.
+> requests, create charges at Pey, confirm their payments and notify the store, and the
+> plugin is still a scaffold.
 
 ## How it is built
 
@@ -21,6 +22,8 @@ is confirmed. Each store charges into its own Pey account.
 - `docker/`: the local store used for development and demos.
 - `docs/`: documentation: [connecting a store and signing its requests](docs/store-api.md),
   [charges and what keeps an order from being charged twice](docs/charges.md),
+  [how a payment is confirmed](docs/payment-confirmation.md),
+  [what the store is told](docs/notifications.md),
   [how store credentials are stored](docs/credential-storage.md) and the
   [known gaps in the Pey API docs](docs/known-gaps.md).
 
@@ -39,8 +42,9 @@ Mailpit at http://localhost:8025.
 
 The same command starts a local copy of the backend at http://localhost:8787: the Lambda
 handlers behind a small HTTP adapter that feeds them API Gateway events, with DynamoDB Local
-for storage and a local KMS for encrypting store credentials. After editing backend code,
-run `make restart-backend`.
+for storage, a local KMS for encrypting store credentials and a local SQS whose queues the
+adapter polls for the functions that consume them. It also runs the scheduled function on
+its clock. After editing backend code, run `make restart-backend`.
 
 The first `make up` generates the administrator password and prints it once; save it then.
 Later runs change nothing and print no password.

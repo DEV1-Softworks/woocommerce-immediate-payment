@@ -37,10 +37,12 @@ method. A payment through any of them pays the same charge.
 | `amount_mismatch` | A payment arrived for another amount | Put the order on hold for the merchant |
 
 `pending` and `failed` are open: the charge can still get an instrument or a payment. The
-other three are final. This API only creates charges and instruments; the code that confirms
-payments and expires charges sets the final statuses. That code is not built yet (it comes
-with Pey's webhooks), so today a charge stays open after its expiry: it shows nothing to
-pay with and takes no new method, and nothing marks it `expired` or `paid`.
+other three are final. This API only creates charges and instruments. The final statuses
+are set by the code that asks Pey whether a charge was paid, on Pey's webhooks and every
+minute ([payment-confirmation.md](payment-confirmation.md)), and the store hears of each
+one ([notifications.md](notifications.md)). A charge is marked `expired` about a minute and
+a half after its time ran out, once Pey has been asked and shows no payment; in between it
+is still `pending`, shows nothing to pay with and takes no new method.
 
 Every instrument lives 360 seconds, Pey's minimum. A QR can be paid more than once until it
 expires, so the shortest life is the smallest window for a second payment. A charge expires
@@ -87,7 +89,9 @@ The charge of an order, created if the order has none.
 
 What the buyer pays with depends on `method`: `qr_string` (render it client-side, error
 correction M), `payment_link_url`, or `push_sent: true` with `phone_last4`. It is present
-only while the charge is `pending` and that instrument can still be paid.
+only while the charge is `pending` and that instrument can still be paid. A final charge
+carries `closed_at` instead, and `transaction_id` (Pey's id of the payment that closed it)
+when it is `paid` or `amount_mismatch`.
 
 When Pey did not create the instrument the answer is still the charge, with
 `"status": "failed"`, `"method": null` and a `failure`:
@@ -168,9 +172,10 @@ its charge even when the backend never learned the instrument's id.
 
 ## What Pey allows anyway
 
-Nothing above can stop these, because Pey cannot cancel what it created. The confirmation
-of payments will detect each one, record it and report it to the merchant; a refund is
-manual, outside the plugin.
+Nothing above can stop these, because Pey cannot cancel what it created. Each one is
+recorded when Pey's webhook announces it and reported to the store as an extra payment
+([payment-confirmation.md](payment-confirmation.md)); it never pays an order, and a refund
+is manual, outside the plugin.
 
 - **A QR paid twice.** Pey accepts any number of payments on a QR until it expires. The first
   pays the order; a later one is a duplicate. The window is kept at six minutes, and the
@@ -192,6 +197,7 @@ manual, outside the plugin.
 | --- | --- |
 | `ORDER#<store>#<order>` / `ORDER` | The id of the order's charge. Written once |
 | `CHARGE#<id>` / `CHARGE` | Store, order, order key hash, amount in centavos, concept, status, expiry, a version, and the instruments with the ids Pey gave them |
+| `CHARGE#<id>` / `PAYMENT#<transaction>` | A payment Pey confirmed for the charge, and what it did to it |
 
 A buyer's phone number is used once, to send the push request. Only its last four digits are
 stored, and it is never logged. Open charges are listed by expiry in the `gsi1` index

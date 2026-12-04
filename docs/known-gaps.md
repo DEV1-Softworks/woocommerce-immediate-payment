@@ -30,13 +30,18 @@ question below lets us replace the assumption with the documented behaviour.
    period", but the limit, the period and any `Retry-After` header are undocumented.
    *Assumption:* GETs back off (three attempts inside a 15-second budget) and honour
    `Retry-After` when it fits that budget; POSTs fail at once and are never sent again.
+   The backend asks Pey about each open charge once a minute (one to three GETs, for the
+   six minutes a charge lives). A store that is limited is skipped until the next minute.
 
 ## Webhooks
 
 4. **Delivery guarantees.** Retry schedule, number of attempts, timeout, ordering and the
    effect of a non-2xx response are undocumented. *Assumption:* deliveries can be late,
    repeated, reordered or lost. The backend acknowledges fast, dedups by `webhook-id`, and
-   also polls Pey for charges that are still pending, so a lost webhook only delays an order.
+   also asks Pey every minute about each charge that is still open, so a lost webhook only
+   delays an order ([payment-confirmation.md](payment-confirmation.md)). One case does
+   depend on the webhook: a second payment for a charge that is already closed is only
+   noticed when its webhook arrives.
 5. **One webhook URL per API key.** The docs state this. A store must therefore give the
    plugin an API key that no other integration uses, or the other integration stops
    receiving events. The secret is shown only after the URL is saved in the portal, and
@@ -49,15 +54,17 @@ question below lets us replace the assumption with the documented behaviour.
    API key and the webhook secret in a single connect request. Both credentials still travel
    once, in that request, and a store is never half connected. Two consequences:
    - A webhook secret typed wrongly cannot be detected at connect time: Pey offers nothing
-     to check it against. It shows up as failed signatures on the first webhooks. The
-     backend records that on the store, the plugin warns the administrator, and payments
-     are still confirmed by polling (gap 4). The administrator then replaces the secret
-     through a store-authenticated endpoint, the same one used after rotating it in Pey.
+     to check it against. It shows up as refused signatures in the backend's log on the
+     first webhooks, and payments are still confirmed by polling (gap 4). Nothing is
+     written on the store for it: the route is public, so anyone could raise that flag for
+     any store. Replacing a Pey webhook secret without reconnecting is not built yet.
    - Events that Pey sends between saving the URL and connecting meet a store that does
      not exist yet and are answered with a 404. Whether Pey redelivers them is gap 4.
 6. **Event schemas.** The `webhooks` section of `openapi.json` is empty; payloads are
-   described only in prose pages. *Assumption:* parse leniently, require only the fields we
-   act on, ignore unknown event types with a 2xx.
+   described only in prose pages, and the page on payment links writes `status` in two
+   casings. *Assumption:* parse leniently, take only the event type and the id to ask Pey
+   about (`transactionId`, `paymentLinkId`), believe nothing else in the payload, and
+   acknowledge unknown event types with a 2xx.
 7. **Failed or rejected charges.** There is no event, and no transaction status, for a push
    request the buyer rejects, a phone not enrolled in CoDi, or an expired QR. Transactions
    are only `PENDING` or `PAID`. *Assumption:* a charge stays pending until our own expiry
@@ -67,9 +74,12 @@ question below lets us replace the assumption with the documented behaviour.
 
 8. **Meaning of `payableId`.** `GET /transaction/{id}` returns `payableType` and `payableId`,
    but the docs do not say what `payableId` holds for each type (the QR's IDC? the link id?).
-   *Assumption:* match on the ids Pey gave us when the charge was created (`codiQrId`,
-   push `transactionId`, `paymentLinkId`) and on our `charge_id` in
-   `metadata.externalMetadata`; `payableId` is checked only as a consistency signal.
+   *Assumption:* a payment is matched on our `charge_id`, `store_id` and instrument number
+   in `metadata.externalMetadata`, and on the ids Pey gave us when the instrument was
+   created. A push payment must be the transaction `POST /codi/pn` returned. A QR payment
+   whose `payableId` is the QR's id is accepted; when it is anything else, the payment must
+   appear in `GET /transaction/codi/qr/{id}` for that QR. A payment listed by a payment link
+   belongs to that link. `payableId` alone never refuses a payment.
 9. **Which amount to compare.** `amount` is the total including tip and payer fee;
    `amountBreakdown.base` is the base. Whether a payer fee can ever apply to a CoDi payment
    is not stated. *Assumption:* compare `amountBreakdown.base`, falling back to `amount`
@@ -86,10 +96,10 @@ question below lets us replace the assumption with the documented behaviour.
     are not acceptable and an expired charge is discarded; the buyer starts over with a new
     order. The backend therefore creates one charge per order and asks Pey for each
     instrument once ([charges.md](charges.md)), and gives every instrument Pey's minimum
-    life. Still to be built, with the confirmation of payments: asking Pey whether a charge
-    was paid before expiring it, and recording what Pey still allows (a QR paid twice, a
-    link paid late) without ever applying it to an order. The merchant is told, and any
-    refund is manual, outside the plugin.
+    life. A charge is expired only after Pey was asked whether it was paid, and what Pey
+    still allows (a QR paid twice, a link paid late) is recorded as an extra payment and
+    never applied to an order ([payment-confirmation.md](payment-confirmation.md)). The
+    merchant is told, and any refund is manual, outside the plugin.
 12. **Payment links accept cards.** If the store's key also has a card account, the buyer
     can pay a link by card, and a fee may be added on top. No parameter restricts a link to
     CoDi. *Decision (owner, 2026-12-04):* because of this and of gap 11, the payment link
@@ -102,8 +112,12 @@ question below lets us replace the assumption with the documented behaviour.
     allowed characters are not specified. *Assumption:* at most 40 characters, printable
     ASCII, for QR and push (links have no concept). Store text is transliterated first
     (`normalize_concept`: "Café Ñandú" becomes "Cafe Nandu").
-14. **Signature timestamp tolerance.** Not documented. *Assumption:* the Standard Webhooks
-    default of five minutes.
+14. **Signature headers and timestamp tolerance.** The docs name `webhook-id` and
+    `webhook-signature` and say Pey follows Standard Webhooks, which also sends and signs
+    `webhook-timestamp`; the tolerance is not documented. *Assumption:* all three headers
+    are required and the timestamp must be within the Standard Webhooks default of five
+    minutes. If Pey sends no timestamp, every webhook is refused and payments are confirmed
+    by polling alone, a minute later.
 15. **Response schemas mark nothing as required.** Every field of every response is optional
     in `openapi.json`, and one error example has a null `requestId` where the schema says
     string. *Assumption:* the client requires only the fields the backend acts on (ids, the
