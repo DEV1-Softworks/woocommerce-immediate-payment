@@ -5,8 +5,9 @@
 # its queues, reachable from WordPress, and able to connect a store, tell its requests from
 # forged ones, create a charge once however often it is asked, and take a webhook of Pey's
 # once, refuse a forged one and work off what it queued. Last, the store's own plugin: it is
-# connected, it offers CoDi at checkout, and an order placed twice has one charge. Run it
-# with `make smoke`.
+# connected, it offers CoDi at checkout, an order placed twice has one charge, and the order's
+# payment page and the routes its script asks answer only to the order key. Run it with
+# `make smoke`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -168,8 +169,40 @@ try {
 } finally {
 	$order->delete( true );
 }' || true)" "to-pay-page one-charge pending other-total-refused"
+  # The order's payment page and the routes its script asks, over HTTP like a buyer's browser.
+  # shellcheck disable=SC2016 # PHP code: the $variables are meant for PHP, not for the shell.
+  read -r pay_id pay_key pay_url <<<"$(wp eval '
+$order = wc_create_order();
+$order->add_product( wc_get_product( wc_get_product_id_by_sku( "demo-50" ) ), 1 );
+$order->set_payment_method( "cobro_inmediato" );
+$order->calculate_totals();
+$paying = WC()->payment_gateways()->payment_gateways()["cobro_inmediato"]->process_payment( $order->get_id() );
+echo $order->get_id(), " ", $order->get_order_key(), " ", $paying["redirect"];' || true)"
+  routes="${site_url}/wp-json/cobro-inmediato/v1/orders"
+  page="$(curl -fsS "${pay_url:-${site_url}/missing}" || true)"
+  check_contains "the payment page carries the frame its script draws in" "$page" 'id="cobro-inmediato-payment-app"'
+  check_contains "the payment page loads its script" "$page" "cobro-inmediato/assets/js/payment-page.js"
+  check_contains "the QR library comes from the plugin, not from a third party" \
+    "$page" "cobro-inmediato/assets/lib/qrcode-generator/qrcode.js"
+  check "a wrong order key learns nothing about the charge" \
+    "$(curl -sS -o /dev/null -w '%{http_code}' "${routes}/${pay_id}/charge?key=wc_order_wrong")" "404"
+  check "an order that does not exist gets the same answer" \
+    "$(curl -sS -o /dev/null -w '%{http_code}' "${routes}/999999999/charge?key=${pay_key}")" "404"
+  shown="$(curl -sS "${routes}/${pay_id}/charge?key=${pay_key}" || true)"
+  check_contains "the order key shows the pending charge" "$shown" '"status":"pending","method":"qr"'
+  check_contains "with the text of its QR" "$shown" '"qr_string":"'
+  check "the browser is told neither the charge id nor the order key hash" \
+    "$([[ "$shown" == *charge_id* || "$shown" == *order_key_hash* ]] && echo told || echo not-told)" "not-told"
+  check_contains "choosing the phone sends the request and shows four digits of the number" \
+    "$(curl -sS -X POST -H 'Content-Type: application/json' \
+      -d "{\"key\":\"${pay_key}\",\"method\":\"push\",\"phone\":\"55 8765 4321\"}" \
+      "${routes}/${pay_id}/method" || true)" '"push_sent":true,"phone_last4":"4321"'
+  check "a payment link is refused while the merchant has not turned it on" \
+    "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+      -d "{\"key\":\"${pay_key}\",\"method\":\"link\"}" "${routes}/${pay_id}/method")" "400"
+  wp eval "\$order = wc_get_order( ${pay_id:-0} ); \$order && \$order->delete( true );" || true
 else
-  echo "skip - connecting a store and placing an order (PEY_MODE is not 'fake': it would ask the real Pey)"
+  echo "skip - connecting a store, placing an order and its payment page (PEY_MODE is not 'fake': it would ask the real Pey)"
 fi
 check "WordPress can reach the backend"   "$("${compose[@]}" exec -T wordpress curl -sS http://backend:8787/v1/health || true)"   '{"status":"ok"}'
 

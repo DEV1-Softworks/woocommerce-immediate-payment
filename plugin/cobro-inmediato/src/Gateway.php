@@ -94,13 +94,6 @@ final class Gateway extends \WC_Payment_Gateway {
 	}
 
 	/**
-	 * Whether the buyer may also pay through a payment link.
-	 */
-	public function offers_payment_link(): bool {
-		return 'yes' === $this->get_option( 'payment_link', 'no' );
-	}
-
-	/**
 	 * Whether the method still needs setting up before it can be enabled.
 	 */
 	public function needs_setup(): bool {

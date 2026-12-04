@@ -56,6 +56,7 @@ final class Charge {
 	 * @param string|null $failure_code     Why it could not be set up.
 	 * @param string|null $closed_at        When the charge reached its final status.
 	 * @param string|null $transaction_id   Pey's id of the payment that closed the charge.
+	 * @param string|null $payable_until    When what the buyer has on screen runs out, ISO 8601. Never after $expires_at.
 	 */
 	private function __construct(
 		public readonly string $charge_id,
@@ -72,7 +73,8 @@ final class Charge {
 		public readonly ?string $failure_method,
 		public readonly ?string $failure_code,
 		public readonly ?string $closed_at,
-		public readonly ?string $transaction_id
+		public readonly ?string $transaction_id,
+		public readonly ?string $payable_until
 	) {
 	}
 
@@ -115,7 +117,8 @@ final class Charge {
 			self::optional_text( $failure, 'method' ),
 			self::optional_text( $failure, 'code' ),
 			self::optional_text( $data, 'closed_at' ),
-			self::optional_text( $data, 'transaction_id' )
+			self::optional_text( $data, 'transaction_id' ),
+			self::optional_text( $data, 'payable_until' )
 		);
 	}
 

@@ -10,8 +10,9 @@ is confirmed. Each store charges into its own Pey account.
 > **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
 > land one pull request at a time: so far the backend can connect a store, authenticate its
 > requests, create charges at Pey, confirm their payments and notify the store, and the
-> plugin offers the payment method at checkout and creates the order's charge. The payment
-> page comes next.
+> plugin offers the payment method at checkout, creates the order's charge and shows the
+> payment page (QR, request to a phone, countdown). Receiving the backend's notifications
+> comes next.
 
 ## How it is built
 

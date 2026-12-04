@@ -8,6 +8,7 @@
 declare( strict_types=1 );
 
 define( 'ABSPATH', __DIR__ . '/' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- WordPress's own constant, which the plugin's files require.
+define( 'DB_NAME', 'tienda' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- WordPress's own constant, which names the order locks.
 define( 'COBRO_INMEDIATO_VERSION', '0.0.0-test' );
 
 spl_autoload_register(

@@ -32,7 +32,19 @@ paths:
   `#[\SensitiveParameter]`, and never put a request value in an exception or a log line.
 - An order changes because of a charge only in `OrderCharges::apply()`, which applies each
   final status once and only to an order still awaiting payment (`docs/plugin.md`). Check
-  that a charge is the order's (`order_id`, `order_key_hash`) before applying it.
+  that a charge is the order's (`order_id`, `order_key_hash`) before applying it. A final
+  status is applied under `OrderLock`, after reading the order's meta again: keep any new
+  caller (the notification receiver, the reconciler) going through `apply()`.
+- The payment page (`PaymentPage`, `assets/js/payment-page.js`) asks only the store's own
+  routes (`Rest\ChargeRoutes`), whose credential is the order key: a wrong key, an unknown
+  order and an order of another gateway get the same 404 before the backend is asked.
+  The browser gets `ChargeView` and nothing else: no charge id, key hash or transaction id.
+  A buyer's phone goes to the backend and is never stored or logged in WordPress.
+- No inline scripts: page data goes in a `data-` attribute (a block theme renders the page
+  before scripts are registered). The page script builds DOM nodes and text, never HTML.
+- No script or style from a CDN. A third-party file is vendored unmodified under
+  `assets/lib/<name>/` with a README (source, version, checksum, license); never in a
+  folder named `vendor`, which `.distignore` drops from the installable plugin.
 - One WooCommerce order has one charge (`docs/charges.md`): store its `charge_id` in order
   meta and ask for it again with the same amount instead of creating another. A charge that
   expired is final: cancel the order and send the buyer back to checkout; never reuse the

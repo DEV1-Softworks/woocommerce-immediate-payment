@@ -83,13 +83,17 @@ The charge of an order, created if the order has none.
   "amount": "150.00",
   "expires_at": "2026-12-04T18:06:00+00:00",
   "method": "qr",
+  "payable_until": "2026-12-04T18:06:00+00:00",
   "qr_string": "…"
 }
 ```
 
 What the buyer pays with depends on `method`: `qr_string` (render it client-side, error
 correction M), `payment_link_url`, or `push_sent: true` with `phone_last4`. It is present
-only while the charge is `pending` and that instrument can still be paid. A final charge
+only while the charge is `pending` and that instrument can still be paid, together with
+`payable_until`, the time a countdown should show. `expires_at` is when the charge itself
+is given up, which is later when the buyer went back to an instrument they already had:
+the charge lives as long as the last instrument created for it. A final charge
 carries `closed_at` instead, and `transaction_id` (Pey's id of the payment that closed it)
 when it is `paid` or `amount_mismatch`.
 
