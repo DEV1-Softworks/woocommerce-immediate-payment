@@ -56,11 +56,24 @@ final class Client {
 	/**
 	 * The store as the backend knows it. A way to test the connection.
 	 *
+	 * @param int|null $timeout Seconds to wait, for a caller that has less time than usual.
 	 * @return array<mixed>
 	 * @throws BackendException When the backend refuses or cannot be reached.
 	 */
-	public function get_store(): array {
-		return $this->signed( 'GET', '/v1/stores/' . $this->store_id, null, self::TIMEOUT_READ );
+	public function get_store( ?int $timeout = null ): array {
+		return $this->signed( 'GET', '/v1/stores/' . $this->store_id, null, $timeout ?? self::TIMEOUT_READ );
+	}
+
+	/**
+	 * Replaces the Pey credentials the backend keeps for this store.
+	 *
+	 * They travel in this request and are kept nowhere on this side.
+	 *
+	 * @param array<string, string> $fields `pey_api_key`, `pey_webhook_secret` or both.
+	 * @throws BackendException When the backend refuses or cannot be reached.
+	 */
+	public function replace_pey_credentials( #[\SensitiveParameter] array $fields ): void {
+		$this->signed( 'PUT', '/v1/stores/' . $this->store_id . '/pey-credentials', $fields, self::TIMEOUT_WRITE );
 	}
 
 	/**
@@ -106,7 +119,7 @@ final class Client {
 	 * @return array<mixed>
 	 * @throws BackendException When the backend refuses or cannot be reached.
 	 */
-	private function signed( string $method, string $path, ?array $fields, int $timeout ): array {
+	private function signed( string $method, string $path, #[\SensitiveParameter] ?array $fields, int $timeout ): array {
 		$body = null === $fields ? '' : (string) wp_json_encode( $fields );
 		try {
 			$headers = $this->signer->headers( $method, $path, $body );

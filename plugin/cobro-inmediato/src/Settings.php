@@ -19,6 +19,14 @@ final class Settings {
 	public const OPTION = 'woocommerce_cobro_inmediato_settings';
 
 	/**
+	 * Whether the merchant enabled the payment method.
+	 */
+	public static function is_enabled(): bool {
+		$settings = get_option( self::OPTION, array() );
+		return is_array( $settings ) && 'yes' === ( $settings['enabled'] ?? 'no' );
+	}
+
+	/**
 	 * Whether the buyer may also pay through a payment link. Off unless the merchant turned it on.
 	 */
 	public static function offers_payment_link(): bool {
