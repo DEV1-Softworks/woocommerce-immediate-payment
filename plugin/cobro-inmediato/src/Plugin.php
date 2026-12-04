@@ -41,9 +41,42 @@ final class Plugin {
 		add_action( 'wp_enqueue_scripts', array( PaymentPage::class, 'register_assets' ) );
 		add_action( 'woocommerce_receipt_' . self::GATEWAY_ID, array( PaymentPage::class, 'render' ) );
 
+		add_action( 'init', array( self::class, 'load_translations' ) );
+		// After WooCommerce added its own menu, which this page goes under.
+		add_action( 'admin_menu', array( Admin\ConnectionPage::class, 'add_menu' ), 60 );
+		add_action( 'admin_enqueue_scripts', array( Admin\ConnectionPage::class, 'enqueue' ) );
+		add_action( 'admin_init', array( Admin\ConnectionActions::class, 'register' ) );
+		add_action( 'add_meta_boxes', array( Admin\OrderMetaBox::class, 'add' ), 10, 2 );
+		add_action( 'admin_post_' . Admin\OrderMetaBox::ACTION, array( Admin\OrderMetaBox::class, 'handle_check' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( COBRO_INMEDIATO_PLUGIN_FILE ), array( self::class, 'action_links' ) );
+
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'cobro-inmediato', Cli\Command::class );
 		}
+	}
+
+	/**
+	 * Loads the translations that ship with the plugin (`languages/`).
+	 *
+	 * WordPress looks by itself only where translations from WordPress.org are installed.
+	 */
+	public static function load_translations(): void {
+		// phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- Not needed for a plugin hosted on WordPress.org; this one ships its own translations.
+		load_plugin_textdomain( 'cobro-inmediato', false, dirname( plugin_basename( COBRO_INMEDIATO_PLUGIN_FILE ) ) . '/languages' );
+	}
+
+	/**
+	 * Adds the plugin's two pages to its row in the list of plugins.
+	 *
+	 * @param mixed $links The links of the row so far.
+	 * @return array<mixed>
+	 */
+	public static function action_links( $links ): array {
+		$links = is_array( $links ) ? $links : array();
+		return array(
+			'connection' => sprintf( '<a href="%1$s">%2$s</a>', esc_url( Admin\ConnectionPage::url() ), esc_html__( 'Connection', 'cobro-inmediato' ) ),
+			'settings'   => sprintf( '<a href="%1$s">%2$s</a>', esc_url( Admin\ConnectionPage::settings_url() ), esc_html__( 'Settings', 'cobro-inmediato' ) ),
+		) + $links;
 	}
 
 	/**

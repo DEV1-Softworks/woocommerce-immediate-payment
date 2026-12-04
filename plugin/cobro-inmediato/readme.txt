@@ -32,7 +32,8 @@ The QR code on the payment page is drawn in the buyer's browser by QR Code Gener
 
 1. Install and activate WooCommerce.
 2. Upload the plugin to `/wp-content/plugins/cobro-inmediato` and activate it.
-3. Follow the connection wizard under WooCommerce > Settings > Payments.
+3. Open WooCommerce > Cobro Inmediato and follow the three steps to connect the store. You need the backend URL and the onboarding code from your operator, and your Pey API key.
+4. Enable the payment method under WooCommerce > Settings > Payments.
 
 == Changelog ==
 
