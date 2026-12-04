@@ -25,6 +25,7 @@ def test_packaged_deployment_loads() -> None:
     assert deployment.table.ttl_attribute == "ttl"
     assert [index.name for index in deployment.table.indexes] == ["gsi1"]
     assert "GET /v1/health" in {route.route_key for route in deployment.routes}
+    assert deployment.credential_purposes == ("pey_api_key", "pey_webhook_secret")
 
 
 def test_every_function_module_defines_a_handler() -> None:
@@ -57,4 +58,25 @@ def test_duplicate_routes_are_rejected() -> None:
     raw["routes"].append(copy.deepcopy(raw["routes"][0]))
 
     with pytest.raises(DeploymentError, match="same method and path"):
+        parse_deployment(raw)
+
+
+@pytest.mark.parametrize(
+    "purposes",
+    [
+        [],
+        ["pey_api_key", "pey_api_key"],
+        ["Pey_Api_Key"],
+        ["pey api key"],
+        ["pey-api-key"],
+        ["_pey"],
+        [""],
+        [5],
+    ],
+)
+def test_malformed_credential_purposes_are_rejected(purposes: list[Any]) -> None:
+    raw = _raw()
+    raw["credential_purposes"] = purposes
+
+    with pytest.raises(DeploymentError, match=r"[Cc]redential purpose"):
         parse_deployment(raw)

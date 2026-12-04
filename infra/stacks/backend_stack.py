@@ -4,11 +4,10 @@ import json
 from typing import Any
 
 import jsii
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, RemovalPolicy, Stack
 from aws_cdk import aws_apigateway as apigateway
 from aws_cdk import aws_apigatewayv2 as apigwv2
 from aws_cdk import aws_dynamodb as dynamodb
-from aws_cdk import aws_kms as kms
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
@@ -16,6 +15,7 @@ from constructs import Construct
 
 from stacks.backend_code import load_deployment
 from stacks.backend_function import BackendFunction
+from stacks.credentials_key import CredentialsKey
 
 # Requests per second allowed across the whole API, and the burst above it.
 THROTTLE_RATE_LIMIT = 50
@@ -104,17 +104,15 @@ class BackendStack(Stack):
             removal_policy=data_removal,
         )
 
-        # Envelope-encrypts each store's Pey API key and webhook secret. Nothing is granted
-        # here: the functions that encrypt or decrypt are named when they are added.
-        self.credentials_key = kms.Key(
+        # Encrypts each store's Pey API key and webhook secret. Nobody can use it until a
+        # function is named with `self.credentials_key.allow(...)`, next to its other grants.
+        self.credentials_key = CredentialsKey(
             self,
             "StoreCredentialsKey",
-            description="Cobro Inmediato: encrypts each store's Pey credentials",
-            enable_key_rotation=True,
-            pending_window=Duration.days(30),
+            purposes=deployment.credential_purposes,
+            alias=f"alias/{construct_id}/store-credentials",
             removal_policy=data_removal,
         )
-        self.credentials_key.add_alias(f"alias/{construct_id}/store-credentials")
 
         # --- Operations ------------------------------------------------------
 

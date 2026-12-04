@@ -45,6 +45,7 @@ def fake_deployment(monkeypatch: pytest.MonkeyPatch) -> Deployment:
                 "ttl_attribute": "ttl",
                 "indexes": [],
             },
+            "credential_purposes": ["pey_api_key"],
             "functions": {name: {"module": f"fake_functions_{name}"} for name in functions},
             "routes": [
                 {"method": "POST", "path": "/v1/echo/{item}", "function": "echo", "auth": "none"},

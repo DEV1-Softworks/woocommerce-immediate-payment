@@ -47,6 +47,8 @@ class DeploymentSpec:
     # Function name -> dotted module that defines its ``handler``.
     functions: dict[str, str]
     routes: tuple[RouteSpec, ...]
+    # The kinds of store credential: the ``purpose`` values of the KMS encryption context.
+    credential_purposes: tuple[str, ...]
 
 
 @cache
@@ -62,6 +64,7 @@ def load_deployment() -> DeploymentSpec:
         ),
         functions={name: spec["module"] for name, spec in raw["functions"].items()},
         routes=tuple(RouteSpec(**route) for route in raw["routes"]),
+        credential_purposes=tuple(raw["credential_purposes"]),
     )
 
 

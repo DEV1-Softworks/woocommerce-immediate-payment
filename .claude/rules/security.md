@@ -3,8 +3,9 @@
 These apply to every change in every component.
 
 1. **Pey credentials.** The Pey API key and the Pey webhook secret exist only in the connect
-   request in transit, KMS-encrypted in DynamoDB (encryption context = `store_id`), and
-   decrypted in Lambda memory for a single call. They never reach WordPress (options,
+   request in transit, KMS-encrypted in DynamoDB (encryption context = `store_id` and
+   `purpose`), and decrypted in Lambda memory for a single call. Read and write them only
+   through `CredentialVault`, carry them as `Secret`, and never cache one. They never reach WordPress (options,
    transients, post or order meta, logs), nor logs, traces, metrics, error messages or CDK
    outputs. Tests must assert that the key never appears in captured logs.
 2. **No POST retries to Pey.** Pey has no idempotency keys, so a retried POST can create a
@@ -21,7 +22,8 @@ These apply to every change in every component.
    sanitize all input (WPCS). Public status endpoints require the order key. No Pey secret in
    any option.
 7. **Least privilege.** One IAM role per Lambda with only the actions and resources it needs.
-   The KMS key policy names only the functions that encrypt or decrypt.
+   The KMS key policy names only the functions that encrypt or decrypt, per purpose, and
+   gives the account no cryptographic action. No function role carries a `kms:` statement.
 8. **Supply chain and repo.** `.env*` is gitignored, gitleaks runs in CI, every GitHub Action
    is pinned to a commit SHA, and dependencies are installed from lock files. The repository
    is public: treat anything committed as published.

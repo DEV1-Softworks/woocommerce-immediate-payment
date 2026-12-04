@@ -19,8 +19,13 @@ paths:
   (own log group only), the log retention, the error alarm and the bundling. Functions and
   routes come from `backend/src/cobro_inmediato/deployment.json`; grants are added by name in
   `BackendStack`. Bump `BUNDLING_RECIPE` in `backend_code.py` when the bundling steps change.
+- Store credentials key (`stacks/credentials_key.py`): a function may use it only after
+  `self.credentials_key.allow(function, encrypt=[...], decrypt=[...])` in `BackendStack`,
+  with purposes from `deployment.json`. Give each function the least it needs. Never use
+  `key.grant*`, never add a `kms:` statement to a role, and never widen `ADMIN_ACTIONS`
+  with a cryptographic action or `kms:CreateGrant`.
 - `cdk synth` bundles in an arm64 Docker container (emulated on x86). Template tests skip
-  bundling through the context in `tests/test_backend_stack.py`; reuse it in new tests.
+  bundling through `TEST_CONTEXT` in `tests/support.py`; reuse it in new tests.
 - The table and the KMS key are retained on stack deletion unless `-c retainData=false`.
 - DynamoDB: one on-demand table, point-in-time recovery on, TTL on the `ttl` attribute.
 - HTTP API: throttling, payload limits and the Lambda authorizer on every store route.

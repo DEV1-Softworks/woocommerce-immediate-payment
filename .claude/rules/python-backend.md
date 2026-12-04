@@ -42,6 +42,14 @@ paths:
 - `tests/contract/` checks the client and the fake against `pey-openapi.json`, an unmodified
   copy of Pey's spec. When a Pey call or the fake changes, extend those tests. Refresh the
   snapshot with `make pey-spec-diff` as the guide, and bump `SPEC_VERSION`.
+- Store credentials (`cobro_inmediato/credentials.py`): `credential_vault()` is the only way
+  to store or read a Pey API key or webhook secret; they are `CREDENTIAL#<purpose>` items
+  under their `STORE#`. `get` is one `kms:Decrypt` per call, by design: never cache its
+  result or keep it in a module global. Wrap any secret in `Secret` the moment it enters the
+  process and call `reveal()` inline where it is consumed (`create_pey_client(secret.reveal())`),
+  not into a local variable: tracebacks carry locals. A new kind of credential is a new
+  `CredentialKind` plus its purpose in `deployment.json`. Never chain a botocore exception
+  to an error: it holds the request.
 - State changes that must happen once (charge creation, webhook dedup, nonces, status
   transitions) use DynamoDB conditional writes, not read-then-write.
 - Single table. Item families: `STORE#`, `CHARGE#`, `ORDER#{store}#{order}`, `WEBHOOK#`
