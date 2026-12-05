@@ -8,6 +8,9 @@
 - ``QUEUE_PREFIX``: if set, the queues of the deployment are created on start-up under this
   prefix, their consumers are fed from them and the scheduled functions run on their clock.
 - ``AWS_ENDPOINT_URL_SQS``: must point at the local SQS whenever ``QUEUE_PREFIX`` is set.
+- ``PEY_MODE``: with ``fake``, the adapter also serves ``/_fake-pey``, where a developer
+  plays the payer (``local_adapter.fake_pey``). With the real Pey those paths do not exist.
+- ``FAKE_PEY_STATE_FILE``: where the fake Pey keeps its state between restarts, if set.
 """
 
 import logging
@@ -22,6 +25,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from cobro_inmediato.credentials import KEY_ID_VARIABLE
 from cobro_inmediato.deployment import load_deployment
+from local_adapter.fake_pey import install_payment_simulator
 from local_adapter.kms import ensure_key
 from local_adapter.queues import QueueRunner, ensure_queues, run_schedule
 from local_adapter.server import LocalApi, make_server
@@ -114,6 +118,10 @@ def main() -> None:
     host = os.environ.get("LOCAL_API_HOST", "0.0.0.0")  # noqa: S104 -- runs inside a container
     port = int(os.environ.get("LOCAL_API_PORT", "8787"))
     api = LocalApi(load_deployment())
+    if install_payment_simulator(api):
+        logger.info("Pey is the fake one: payments are simulated at /_fake-pey.")
+    else:
+        logger.warning("Pey is the real one: charges created here take real money.")
     stop = threading.Event()
     queue_prefix = os.environ.get("QUEUE_PREFIX")
     if queue_prefix:

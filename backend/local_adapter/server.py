@@ -24,6 +24,7 @@ MAX_BODY_BYTES = 10 * 1024 * 1024
 LAMBDA_TIMEOUT_MS = 30_000
 
 LambdaHandler = Callable[[dict[str, Any], Any], Any]
+LocalRoute = Callable[[HttpRequest], "HttpResponse"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +96,15 @@ class LocalApi:
     def __init__(self, deployment: Deployment) -> None:
         self._deployment = deployment
         self._handlers: dict[str, LambdaHandler] = {}
+        self._local_routes: dict[tuple[str, str], LocalRoute] = {}
+
+    def add_local_route(self, method: str, path: str, route: LocalRoute) -> None:
+        """Answer a path from this process alone: no function behind it and no place in AWS.
+
+        For what only a development machine has, like the pretend Pey. Keep such paths
+        outside ``/v1``, where the deployed API lives.
+        """
+        self._local_routes[(method, path)] = route
 
     def handler_for(self, function: str) -> LambdaHandler:
         """The ``handler`` of a function of the deployment, imported on first use."""
@@ -104,6 +114,13 @@ class LocalApi:
         return self._handlers[function]
 
     def handle(self, request: HttpRequest) -> HttpResponse:
+        local = self._local_routes.get((request.method, request.path))
+        if local is not None:
+            try:
+                return local(request)
+            except Exception:
+                logger.exception("Local route %s %s raised", request.method, request.path)
+                return _message(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal Server Error")
         match = match_route(self._deployment.routes, request.method, request.path)
         if match is None:
             return _message(HTTPStatus.NOT_FOUND, "Not Found")
