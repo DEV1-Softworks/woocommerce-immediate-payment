@@ -17,8 +17,8 @@ help: ## List the available targets
 
 # --- Setup -------------------------------------------------------------------
 
-.PHONY: setup setup-backend setup-infra setup-plugin
-setup: setup-backend setup-infra setup-plugin ## Install every dependency from the lock files
+.PHONY: setup setup-backend setup-infra setup-plugin setup-e2e
+setup: setup-backend setup-infra setup-plugin setup-e2e ## Install every dependency from the lock files
 
 setup-backend: ## Install the backend's Python dependencies
 	cd backend && uv sync --locked
@@ -28,6 +28,9 @@ setup-infra: ## Install the CDK app's Python dependencies and the pinned CDK CLI
 
 setup-plugin: ## Install the plugin's Composer dependencies
 	cd $(PLUGIN_DIR) && composer install --no-interaction --no-progress
+
+setup-e2e: ## Install Playwright and its Chromium for the browser tests
+	cd e2e && npm ci --no-audit --no-fund && npx playwright install $(if $(CI),--with-deps) chromium
 
 # --- Local store (Docker) ----------------------------------------------------
 
@@ -71,8 +74,8 @@ fake-mode: ## Point the local backend back at the fake Pey
 
 # --- Lint and static analysis ------------------------------------------------
 
-.PHONY: lint lint-backend lint-infra lint-plugin lint-docker fmt
-lint: lint-backend lint-infra lint-plugin lint-docker ## Run every linter and type checker
+.PHONY: lint lint-backend lint-infra lint-plugin lint-docker lint-e2e fmt
+lint: lint-backend lint-infra lint-plugin lint-docker lint-e2e ## Run every linter and type checker
 
 lint-backend: ## Ruff and mypy --strict on the backend
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy
@@ -87,6 +90,9 @@ lint-docker: ## Validate the Compose file and shellcheck the dev environment scr
 	$(COMPOSE) config --quiet
 	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh
 
+lint-e2e: ## Type-check the browser tests
+	cd e2e && npx tsc --noEmit
+
 fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 	cd backend && uv run ruff check --fix . && uv run ruff format .
 	cd infra && uv run ruff check --fix . && uv run ruff format .
@@ -94,7 +100,7 @@ fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 
 # --- Tests -------------------------------------------------------------------
 
-.PHONY: test test-backend test-infra test-plugin pey-spec-diff
+.PHONY: test test-backend test-infra test-plugin e2e pey-spec-diff
 test: test-backend test-infra test-plugin ## Run every unit test suite
 
 test-backend: ## Backend unit tests
@@ -105,6 +111,9 @@ test-infra: ## CDK synthesis tests
 
 test-plugin: ## Plugin unit tests (PHPUnit, no WordPress needed)
 	cd $(PLUGIN_DIR) && composer test
+
+e2e: ## Browser tests (Playwright) against the running local store; SLOW=1 adds the expiry test
+	cd e2e && $(if $(SLOW),E2E_SLOW=1) npx playwright test
 
 PEY_SPEC_URL      := https://docs.pey.mx/openapi.json
 PEY_SPEC_SNAPSHOT := backend/tests/contract/pey-openapi.json
