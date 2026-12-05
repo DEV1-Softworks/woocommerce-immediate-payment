@@ -3,8 +3,9 @@
 These apply to every change in every component.
 
 1. **Pey credentials.** The Pey API key and the Pey webhook secret exist only in the connect
-   request in transit, KMS-encrypted in DynamoDB (encryption context = `store_id` and
-   `purpose`), and decrypted in Lambda memory for a single call. Read and write them only
+   request in transit (a rotated webhook secret also in the request that replaces it),
+   KMS-encrypted in DynamoDB (encryption context = `store_id` and `purpose`), and decrypted
+   in Lambda memory for a single call. A store's API key changes only through connect. Read and write them only
    through `CredentialVault`, carry them as `Secret`, and never cache one. They never reach WordPress (options,
    transients, post or order meta, logs), nor logs, traces, metrics, error messages or CDK
    outputs. Tests must assert that the key never appears in captured logs.

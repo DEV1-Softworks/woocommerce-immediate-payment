@@ -34,7 +34,7 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 
 ## Security rules (full list in `.claude/rules/security.md`)
 
-- The Pey API key and Pey webhook secret exist only in the connect request, KMS-encrypted in
+- The Pey API key and Pey webhook secret exist only in the request that sets them, KMS-encrypted in
   DynamoDB, and in Lambda memory for one call. Never in WordPress, logs, errors or CDK outputs.
 - Never retry a POST to Pey. Idempotency is local, through DynamoDB conditional writes.
 - Never fulfil an order from a webhook payload alone: confirm with `GET /transaction/{id}`.

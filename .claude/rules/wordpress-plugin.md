@@ -68,9 +68,15 @@ paths:
   says that a link can be paid by card and can still be paid after the order was cancelled.
 - `store_secret` and `notify_secret` come from `wp-config.php` constants when defined,
   otherwise from the `cobro_inmediato_connection` option (autoload off), both through
-  `Connection`. Never render them again after saving. The Pey API key and Pey webhook secret
-  pass through `Connection::establish()` and `replace_pey_credentials()` only and are never
-  persisted, logged, put in a `Flash` message or printed back into a form.
+  `Connection`. Never render them again after saving. The Pey API key passes through
+  `Connection::establish()` only, the Pey webhook secret through that and
+  `replace_pey_webhook_secret()`. Neither is ever persisted, logged, put in a `Flash`
+  message or printed back into a form.
+- A Pey API key travels only in the connect request, next to an onboarding code, and that
+  is the only way to change one. Never add another form field, command or signed request
+  that carries a Pey API key: a copy of what this site keeps must not be enough to change
+  the account its buyers pay into. `Connection::establish()` refuses a store whose
+  connection is in `wp-config.php`: new secrets would not reach the file.
 - Admin actions (`Admin\ConnectionActions`, `Admin\OrderMetaBox`) are `admin-post.php`
   handlers: `current_user_can( 'manage_woocommerce' )`, then `check_admin_referer()` with
   the action's own name, both inside the function that reads `$_POST` or `$_GET`, then a
