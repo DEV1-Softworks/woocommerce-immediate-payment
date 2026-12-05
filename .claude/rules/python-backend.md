@@ -39,6 +39,12 @@ paths:
 - `PEY_MODE=fake` selects `FakePeyClient` (default is `live`; the fake refuses to run in
   Lambda). Tests build their own `FakePeyApi` and play the payer with `pay_qr`, `pay_push`
   and `pay_link`; `api.calls` proves whether Pey was called.
+- Local payments (`local_adapter/fake_pey.py`, `docs/local-development.md`): in fake mode
+  the adapter serves `/_fake-pey`, which pays an order's current instrument at the fake and
+  delivers `FakePayment.webhook_body()` to the real webhook route, signed with the store's
+  Pey webhook secret. It must never write to a charge: closing one stays with
+  `Confirmation`. Local-only paths go through `LocalApi.add_local_route`, outside `/v1`,
+  and are registered only when `pey_mode()` is `fake`.
 - The client logs to the stdlib logger `pey_client` (operation, status, Pey error type and
   request id only). Its errors never carry the key, a body or Pey's free-text message; keep
   it that way, and never attach an httpx exception or response to an error.

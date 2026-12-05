@@ -13,7 +13,9 @@ is confirmed. Each store charges into its own Pey account.
 > plugin offers the payment method at checkout, creates the order's charge, shows the
 > payment page (QR, request to a phone, countdown), receives the backend's notifications,
 > checks unpaid orders on a schedule, and is connected from its own page in the WordPress
-> admin, in English or Mexican Spanish. Simulated payments and browser tests come next.
+> admin, in English or Mexican Spanish. On the local store a payment can be simulated end
+> to end, and browser tests cover the checkout, the payment page and the connection wizard.
+> The demo store on AWS comes next.
 
 ## How it is built
 
@@ -28,8 +30,10 @@ is confirmed. Each store charges into its own Pey account.
   [charges and what keeps an order from being charged twice](docs/charges.md),
   [how a payment is confirmed](docs/payment-confirmation.md),
   [what the store is told](docs/notifications.md),
-  [how store credentials are stored](docs/credential-storage.md) and the
+  [how store credentials are stored](docs/credential-storage.md),
+  [working with the local store](docs/local-development.md) and the
   [known gaps in the Pey API docs](docs/known-gaps.md).
+- `e2e/`: browser tests (Playwright) of the local store.
 
 ## Local store
 
@@ -53,13 +57,20 @@ its clock. After editing backend code, run `make restart-backend`.
 
 `make up` also connects the store to that backend, the way a real store connects: an
 onboarding code and `wp cobro-inmediato connect`. The backend answers Pey's calls from an
-in-process fake, so no real money moves.
+in-process fake, so no real money moves. To pay an order, place it in the store with CoDi
+and run `make simulate-payment ORDER=<number>`: the fake Pey takes the payment and sends
+its webhook, and the backend and the plugin do the rest as they would in production.
+[docs/local-development.md](docs/local-development.md) has the details, the browser tests
+and how to take one real payment from the local store.
 
 The first `make up` generates the administrator password and prints it once; save it then.
 Later runs change nothing and print no password.
 
 ```sh
 make smoke                    # check the running store and backend are set up as expected
+make simulate-payment ORDER=7 # pay order 7 at the fake Pey (WEBHOOKS=2, AMOUNT=1.00, ...)
+make e2e                      # browser tests against the running store (after make setup-e2e)
+make real-mode                # talk to the real Pey: real money; make fake-mode goes back
 make onboarding-code          # issue a code that connects a store to the local backend
 make connect-store            # connect the local store again, if it lost its connection
 make wp CMD="plugin list"     # run any WP-CLI command in the store
@@ -77,8 +88,9 @@ Composer.
 
 ```sh
 make setup   # install every dependency from the lock files
-make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck
+make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellcheck, tsc
 make test    # pytest for the backend and the CDK app, PHPUnit for the plugin
+make e2e     # Playwright against the running local store (make up first)
 make synth   # cdk synth; builds the Lambda packages in Docker (arm64, emulated on x86)
 make i18n    # update the plugin's translation files after changing a text
 make help    # everything else
