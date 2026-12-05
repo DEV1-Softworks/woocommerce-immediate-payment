@@ -28,7 +28,7 @@ from urllib.parse import quote
 
 import httpx
 
-from pey_client import _json, _parsing, _validation
+from pey_client import _json, _parsing, _validation, metrics
 from pey_client.errors import (
     PeyApiError,
     PeyAuthError,
@@ -296,6 +296,11 @@ class PeyClient:
         started = self._clock()
         response = self._send(operation, request)
         elapsed_ms = round((self._clock() - started) * 1000)
+        # Counted here, where every request to Pey passes exactly once per attempt.
+        metrics.record_attempt(
+            failed=isinstance(response, PeyTransportError)
+            or httpx.codes.is_server_error(response.status_code)
+        )
 
         if isinstance(response, PeyTransportError):
             logger.warning(

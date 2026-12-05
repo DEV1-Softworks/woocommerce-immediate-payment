@@ -23,7 +23,7 @@ from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from constructs import Construct
 
 from stacks.backend_code import DeploymentSpec, load_deployment
-from stacks.backend_function import BackendFunction
+from stacks.backend_function import METRICS_NAMESPACE, BackendFunction
 from stacks.credentials_key import CredentialsKey
 
 # Functions that need longer than the default: they call Pey, within the Pey client's own
@@ -47,6 +47,19 @@ DEAD_LETTER_RETENTION = Duration.days(14)
 # Where the backend lists its open charges (`charges.py`): the index and its one partition.
 OPEN_CHARGES_INDEX = "gsi1"
 OPEN_CHARGES_PARTITION = "CHARGE#OPEN"
+
+# What the Pey client publishes about each of its attempts
+# (`backend/src/pey_client/metrics.py`, which a test holds these names to).
+PEY_METRICS_SERVICE = "pey_client"
+PEY_ATTEMPTS_METRIC = "PeyAttempts"
+PEY_FAILURES_METRIC = "PeyFailures"
+# Pey is failing when more than this share of the attempts of a period got a 5xx or no
+# answer, for this many periods in a row. A period with fewer attempts than the floor says
+# nothing either way: one request that timed out is not an outage.
+PEY_ALARM_PERIOD = Duration.minutes(5)
+PEY_ALARM_PERIODS = 2
+PEY_ALARM_FAILURE_PERCENT = 50
+PEY_ALARM_FEWEST_ATTEMPTS = 5
 
 # Requests per second allowed across the whole API, and the burst above it.
 THROTTLE_RATE_LIMIT = 50
@@ -237,6 +250,7 @@ class BackendStack(Stack):
         self._add_queues(deployment)
         self._add_schedules(deployment)
         self._grant_functions(deployment)
+        self._add_pey_alarm()
         self._add_outputs()
 
     def _add_queues(self, deployment: DeploymentSpec) -> None:
@@ -312,6 +326,50 @@ class BackendStack(Stack):
                 schedule=events.Schedule.rate(Duration.minutes(minutes)),
                 targets=[events_targets.LambdaFunction(scheduled, retry_attempts=0)],
             )
+
+    def _add_pey_alarm(self) -> None:
+        """Tell the operator when Pey itself is failing, not one store or one request.
+
+        Every function that calls Pey publishes into the same two series, so the alarm
+        needs no list of them. With no attempts there is no data, and that is not an alarm:
+        when nobody is buying, nobody can tell whether Pey answers.
+        """
+
+        def published(name: str) -> cloudwatch.Metric:
+            return cloudwatch.Metric(
+                namespace=METRICS_NAMESPACE,
+                metric_name=name,
+                dimensions_map={"service": PEY_METRICS_SERVICE},
+                period=PEY_ALARM_PERIOD,
+                statistic="Sum",
+            )
+
+        failure_rate = cloudwatch.MathExpression(
+            expression=(
+                f"IF(attempts >= {PEY_ALARM_FEWEST_ATTEMPTS}, 100 * failures / attempts, 0)"
+            ),
+            using_metrics={
+                "attempts": published(PEY_ATTEMPTS_METRIC),
+                "failures": published(PEY_FAILURES_METRIC),
+            },
+            label="Requests to Pey that failed (%)",
+            period=PEY_ALARM_PERIOD,
+        )
+        self.pey_alarm = cloudwatch.Alarm(
+            self,
+            "PeyFailuresAlarm",
+            alarm_description=(
+                "Pey is failing: more than half of the requests to it got a 5xx or no answer "
+                "for 10 minutes."
+            ),
+            metric=failure_rate,
+            threshold=PEY_ALARM_FAILURE_PERCENT,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+            evaluation_periods=PEY_ALARM_PERIODS,
+            datapoints_to_alarm=PEY_ALARM_PERIODS,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        self.pey_alarm.add_alarm_action(cloudwatch_actions.SnsAction(self.alarm_topic))
 
     def _grant_functions(self, deployment: DeploymentSpec) -> None:
         """What each function may do: its item families, its credentials, its queues."""

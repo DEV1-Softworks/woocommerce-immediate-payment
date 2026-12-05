@@ -19,6 +19,10 @@ from stacks.backend_code import BACKEND_DIR, source_hash
 UV_VERSION = "0.13.12"
 
 # Left out of the Lambda package: tests, dev tooling and the local adapter.
+# Where the functions publish their CloudWatch metrics. A function publishes only when
+# it is told the namespace, so this is also what turns its metrics on.
+METRICS_NAMESPACE = "CobroInmediato"
+
 ASSET_EXCLUDES = [
     ".venv",
     ".mypy_cache",
@@ -96,7 +100,7 @@ class BackendFunction(Construct):
             log_group=self.log_group,
             environment={
                 "POWERTOOLS_SERVICE_NAME": construct_id,
-                "POWERTOOLS_METRICS_NAMESPACE": "CobroInmediato",
+                "POWERTOOLS_METRICS_NAMESPACE": METRICS_NAMESPACE,
                 "POWERTOOLS_LOG_LEVEL": "INFO",
                 **(environment or {}),
             },

@@ -259,11 +259,9 @@ these reasons.
 
 **Owed:**
 
-- **An alarm on Pey's error rate.** The brief asked for one. Pey's failures are only
-  logged. A dead-letter alarm rings about an hour into an outage, and only if a webhook
-  arrived during it.
-- **Metrics and tracing.** The functions log through Powertools and publish no custom
-  metric and no X-Ray trace.
+- **More metrics, and tracing.** The functions publish two metrics, both about Pey
+  (attempts and failures, behind the alarm on Pey), and no X-Ray trace. Nothing measures
+  how long Pey takes, or counts charges and payments.
 - **Rotating a store's secrets from the plugin.** The route exists
   (`POST /v1/stores/{store_id}/rotate-secret`); the plugin has no button for it. Until it
   does, a store gets new secrets by connecting again.

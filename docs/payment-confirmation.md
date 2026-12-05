@@ -198,7 +198,8 @@ A payer's name, bank and CLABE are never stored or logged.
 
 All of it is pay-per-use, and small: the sweeper runs 43,200 times a month (a short run
 when no charge is open), each queue and dead-letter queue is billed per request, and the two
-dead-letter alarms are standard CloudWatch alarms.
+dead-letter alarms are standard CloudWatch alarms. [Deployment](deployment.md) has the
+whole list.
 
 ## Trying it locally
 

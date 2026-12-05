@@ -6,8 +6,14 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Match, Template
 
-from stacks.backend_code import load_deployment
-from stacks.backend_stack import BackendStack
+from stacks.backend_code import BACKEND_DIR, load_deployment
+from stacks.backend_function import METRICS_NAMESPACE
+from stacks.backend_stack import (
+    PEY_ATTEMPTS_METRIC,
+    PEY_FAILURES_METRIC,
+    PEY_METRICS_SERVICE,
+    BackendStack,
+)
 from stacks.credentials_key import ADMIN_ACTIONS
 from tests.support import TEST_CONTEXT
 
@@ -654,7 +660,7 @@ def test_a_message_in_a_dead_letter_queue_raises_an_alarm(template: Template) ->
     alarms = [
         alarm["Properties"]
         for alarm in template.find_resources("AWS::CloudWatch::Alarm").values()
-        if alarm["Properties"]["Namespace"] == "AWS/SQS"
+        if alarm["Properties"].get("Namespace") == "AWS/SQS"
     ]
 
     watched = set()
@@ -743,7 +749,7 @@ def test_every_function_has_an_error_alarm_wired_to_the_topic(template: Template
     alarms = {
         logical_id: alarm
         for logical_id, alarm in template.find_resources("AWS::CloudWatch::Alarm").items()
-        if alarm["Properties"]["Namespace"] == "AWS/Lambda"
+        if alarm["Properties"].get("Namespace") == "AWS/Lambda"
     }
 
     assert len(alarms) == len(load_deployment().functions)
@@ -754,6 +760,64 @@ def test_every_function_has_an_error_alarm_wired_to_the_topic(template: Template
         assert properties["Threshold"] == 1
         assert properties["TreatMissingData"] == "notBreaching"
         assert len(properties["AlarmActions"]) == 1
+
+
+def test_pey_failing_raises_an_alarm(template: Template) -> None:
+    [properties] = [
+        alarm["Properties"]
+        for alarm in template.find_resources("AWS::CloudWatch::Alarm").values()
+        if "Metrics" in alarm["Properties"]
+    ]
+    queries = {query["Id"]: query for query in properties["Metrics"]}
+    [rate] = [query for query in queries.values() if "Expression" in query]
+
+    # More than half of at least five attempts, two five-minute periods in a row.
+    assert rate["Expression"] == "IF(attempts >= 5, 100 * failures / attempts, 0)"
+    assert rate.get("ReturnData", True) is True
+    assert (properties["Threshold"], properties["ComparisonOperator"]) == (
+        50,
+        "GreaterThanThreshold",
+    )
+    assert (properties["EvaluationPeriods"], properties["DatapointsToAlarm"]) == (2, 2)
+    # Nobody buying is not Pey failing.
+    assert properties["TreatMissingData"] == "notBreaching"
+    assert len(properties["AlarmActions"]) == 1
+    for name, metric in (("attempts", "PeyAttempts"), ("failures", "PeyFailures")):
+        stat = queries[name]["MetricStat"]
+        assert queries[name]["ReturnData"] is False
+        assert (stat["Period"], stat["Stat"]) == (300, "Sum")
+        assert stat["Metric"] == {
+            "Namespace": "CobroInmediato",
+            "MetricName": metric,
+            # One series for every function: the client names itself, not its function.
+            "Dimensions": [{"Name": "service", "Value": "pey_client"}],
+        }
+
+
+def test_the_alarm_reads_the_metrics_the_pey_client_publishes(template: Template) -> None:
+    client = (BACKEND_DIR / "src" / "pey_client" / "metrics.py").read_text(encoding="utf-8")
+
+    for constant, value in (
+        ("SERVICE", PEY_METRICS_SERVICE),
+        ("ATTEMPTS", PEY_ATTEMPTS_METRIC),
+        ("FAILURES", PEY_FAILURES_METRIC),
+    ):
+        assert f'\n{constant} = "{value}"\n' in client
+    # The client publishes where it is told a namespace, and the alarm reads that one.
+    assert 'NAMESPACE_VARIABLE = "POWERTOOLS_METRICS_NAMESPACE"' in client
+    for function in template.find_resources("AWS::Lambda::Function").values():
+        variables = function["Properties"]["Environment"]["Variables"]
+        if "POWERTOOLS_SERVICE_NAME" in variables:
+            assert variables["POWERTOOLS_METRICS_NAMESPACE"] == METRICS_NAMESPACE
+
+
+def test_there_are_no_alarms_but_the_ones_described(template: Template) -> None:
+    # One for each function, one for each dead-letter queue, one for Pey.
+    deployment = load_deployment()
+
+    template.resource_count_is(
+        "AWS::CloudWatch::Alarm", len(deployment.functions) + len(deployment.queues) + 1
+    )
 
 
 def test_outputs_expose_what_the_operator_needs(template: Template) -> None:
