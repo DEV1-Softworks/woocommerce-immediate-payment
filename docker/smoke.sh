@@ -6,7 +6,8 @@
 # forged ones, create a charge once however often it is asked, and take a webhook of Pey's
 # once, refuse a forged one and work off what it queued. Last, the store's own plugin: it is
 # connected, it offers CoDi at checkout, an order placed twice has one charge, the order's
-# payment page and the routes its script asks answer only to the order key, the receiver of
+# payment page and the routes its script asks answer only to the order key, a simulated
+# payment is confirmed by the backend and marks the order as paid, the receiver of
 # the backend's notifications takes only what is signed, the check of unpaid orders is on
 # the scheduler, the connection page shows no secret and its actions do nothing for someone
 # who may not manage the store, and the plugin speaks the store's language. Run it with
@@ -203,6 +204,18 @@ echo $order->get_id(), " ", $order->get_order_key(), " ", $paying["redirect"];' 
   check "a payment link is refused while the merchant has not turned it on" \
     "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
       -d "{\"key\":\"${pay_key}\",\"method\":\"link\"}" "${routes}/${pay_id}/method")" "400"
+  # The buyer pays (the request sent to the phone, chosen just above) and Pey's webhook comes
+  # twice. Everything after that is the backend's and the store's own doing.
+  check_contains "a simulated payment is confirmed by the backend, its webhook delivered twice" \
+    "$("${compose[@]}" exec -T backend python -m local_adapter.simulate_payment \
+      --order "${pay_id:-0}" --webhooks 2 2>&1 || true)" "the charge is now: paid."
+  paid_status=""
+  for _ in 1 2 3 4 5 6 7 8; do
+    paid_status="$(wp eval "echo wc_get_order( ${pay_id:-0} )->get_status();" || true)"
+    if [ "$paid_status" = "processing" ]; then break; fi
+    sleep 2
+  done
+  check "the store is notified and marks the order as paid" "$paid_status" "processing"
   wp eval "\$order = wc_get_order( ${pay_id:-0} ); \$order && \$order->delete( true );" || true
   # The receiver of the backend's notifications. Unsigned over HTTP, as anyone can send it;
   # then signed inside WordPress, so the store's secret never leaves it: one about an order
