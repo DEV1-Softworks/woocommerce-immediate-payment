@@ -271,8 +271,7 @@ skips every check that would connect a store or create a charge.
   automatic operating-system updates.
 
 Not done, and worth doing before many merchants depend on it: closing the `store_secret`
-gap above, a review by someone who did not write the code, a penetration test, and an
-alarm on Pey's own failures.
+gap above, a review by someone who did not write the code, and a penetration test.
 
 ## Reporting a vulnerability
 

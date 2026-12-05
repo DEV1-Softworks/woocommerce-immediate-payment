@@ -111,7 +111,8 @@ Stopping the instance stops only the first line. The demo has to stay up until
 | Resource | Cost |
 | --- | --- |
 | KMS key for store credentials | about 1 a month, plus 0.03 per 10,000 uses |
-| 10 CloudWatch alarms | 0.10 each a month (the first ten of an account are free) |
+| 11 CloudWatch alarms | 0.10 each a month, 0.20 for the one on Pey, which reads two metrics (the first ten of an account are free) |
+| 2 custom CloudWatch metrics | about 0.30 each for a month in which Pey was called (the first ten of an account are free) |
 | DynamoDB table, on demand, with point-in-time recovery | by request and by GB stored |
 | Lambda (8 functions), HTTP API, 4 SQS queues, SNS topic | by request; the sweeper runs every minute, 43,200 short runs a month |
 | CloudWatch Logs, kept one month | by GB written |

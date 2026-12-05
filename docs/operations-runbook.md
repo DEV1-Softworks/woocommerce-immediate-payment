@@ -192,12 +192,13 @@ environment variable holding one.
 
 ## Alarms
 
-Every alarm notifies `AlarmTopicArn` when it starts, not when it ends. The stack has ten,
-and one notice that is not an alarm.
+Every alarm notifies `AlarmTopicArn` when it starts, not when it ends. The stack has
+eleven, and one notice that is not an alarm.
 
 | Alarm | Means | Do |
 | --- | --- | --- |
 | "The `<name>` function failed at least once in 5 minutes" (eight, one for each function) | The function raised an error it did not expect, or ran out of time | Read that function's log: [reading the logs](#reading-the-logs). The line names the class of the error and the line of code, never the request. |
+| "Pey is failing: more than half of the requests to it got a 5xx or no answer for 10 minutes" (`PeyFailuresAlarm`) | Pey itself is down or not answering, for every store | [Pey is down, slow or limiting](#pey-is-down-slow-or-limiting). Nothing to fix in the backend |
 | "A message of the confirmations queue could not be dealt with and was set aside" (`ConfirmationsDeadLettersAlarm`) | Work started by a Pey webhook was given up after 8 tries. It rings about an hour after the webhook | The sweeper has normally settled the charge meanwhile. [Dead-letter queues](#dead-letter-queues). |
 | "A message of the notifications queue could not be dealt with and was set aside" (`NotificationsDeadLettersAlarm`) | A store did not take a notification in 12 tries. It rings about two hours after the first | The order is not lost: the plugin asks on its own schedule. Find out why the store does not answer. [Dead-letter queues](#dead-letter-queues). |
 | "The break-glass role for store credentials was used" | A person assumed the role, or decrypted with it | If nobody did it on purpose: [a credential may have been read](#a-credential-may-have-been-read). |
@@ -219,12 +220,19 @@ What each function's alarm usually means:
 | `notifier` | The function itself is broken | No. The plugin's own checks cover it |
 | `status` | The health check failed | No |
 
-**There is no alarm on Pey's own failures.** Pey being down or slow shows up as failed
-instruments on the payment page and as warnings in the logs (`instrument not created`,
-`Pey <operation> -> 503`, `message left on the queue`). It reaches the confirmations
-dead-letter alarm only if a webhook arrived during the outage and Pey stayed down for
-most of an hour. [HANDOVER.md](../HANDOVER.md#differences-from-the-original-plan) lists
-this as owed.
+**How the alarm on Pey works.** Each time a function asks Pey for something, it
+publishes two CloudWatch metrics in the namespace `CobroInmediato`, under the dimension
+`service` = `pey_client`: `PeyAttempts`, always 1, and `PeyFailures`, 1 when the attempt
+got a 5xx or no answer at all and 0 otherwise. A try of a request that is tried again
+counts as an attempt of its own. A refusal (a 4xx, a 429 included) is Pey answering, and
+is not a failure. The alarm rings when more than half of the attempts failed in two
+five-minute periods in a row. A period with fewer than five attempts counts as healthy, so one
+timeout on a quiet night rings nothing, and neither does an outage while no charge is
+open: nobody is asking, so nobody can tell. Things it does not see: Pey limiting the
+backend (`CALL_LIMIT_REACHED`), one store's key being refused, and Pey being slow but
+answering. Those are in the logs (`instrument not created`, `Pey <operation> -> 429`,
+`store left for the next run`). The metrics name no store and no operation. The alarm
+has never rung in a deployment: there has been none yet.
 
 **Nothing rings when the sweeper falls behind.** A run reviews 300 open charges at most
 and stops starting reviews when its time is nearly up. The only trace is its line
@@ -243,7 +251,7 @@ aws logs tail <log group> --since 1h --follow
 ```
 
 No line has a credential, a request body, a full phone number or a CLABE. There are two
-kinds of line, and a search has to allow for both:
+kinds of line to read, and a search has to allow for both:
 
 - **What the functions say** is JSON, with `level`, `message` and a few fields:
   `store_id`, `charge_id`, `reason`, `problem`, `failure`.
@@ -252,6 +260,12 @@ kinds of line, and a search has to allow for both:
   alarm, `UnhandledError: <class> at <file>:<line>` or `Task timed out`. As far as the
   code shows, nothing turns these into JSON; this has not been looked at in a deployed
   function.
+
+A third kind is not for reading: one JSON line with an `_aws` field for each attempt at
+Pey, which CloudWatch turns into the metrics behind
+[the alarm on Pey](#alarms). The Insights queries below leave them out. If one cannot be
+written, the client says `Pey metrics could not be published (<class>)` in plain text and
+carries on: the request to Pey is not affected.
 
 In CloudWatch Logs Insights, on one or several of the groups, for the first kind:
 
@@ -267,7 +281,7 @@ To follow one store or one charge, replace the filter with `store_id = "st_…"`
 
 ```text
 fields @timestamp, @message
-| filter @message like /UnhandledError|Task timed out|Pey .* (->|got no response)/
+| filter @message like /UnhandledError|Task timed out|Pey .* (->|got no response|could not be published)/
 | sort @timestamp desc
 | limit 100
 ```
@@ -387,6 +401,10 @@ asks Pey for a new instrument. Payments already made are confirmed when Pey answ
 the sweeper asks every minute, and a charge is not expired without an answer. There is
 nothing to do in the backend. `Pey <operation> -> <status>` lines carry Pey's request ids
 for their support.
+
+"Pey is failing" rings ten to fifteen minutes into an outage, if anyone was buying. The
+graph of `PeyFailures` over `PeyAttempts` (CloudWatch > Metrics > `CobroInmediato`) shows
+when it started and when it ended. The alarm sends no notice when it ends.
 
 ### A store's Pey key stopped working
 
