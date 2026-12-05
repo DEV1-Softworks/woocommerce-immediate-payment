@@ -15,7 +15,8 @@ is confirmed. Each store charges into its own Pey account.
 > checks unpaid orders on a schedule, and is connected from its own page in the WordPress
 > admin, in English or Mexican Spanish. On the local store a payment can be simulated end
 > to end, and browser tests cover the checkout, the payment page and the connection wizard.
-> The demo store on AWS comes next.
+> `make deploy` puts the backend and a demo store in an AWS account. The handover
+> documentation and the first release come next.
 
 ## How it is built
 
@@ -23,15 +24,17 @@ is confirmed. Each store charges into its own Pey account.
   Pey and never stores a Pey API key.
 - `backend/`: Python 3.13 AWS Lambda functions behind API Gateway, with data in DynamoDB.
   Every call to Pey and every Pey webhook goes through here.
-- `infra/`: the AWS CDK app (Python) that deploys everything.
-- `docker/`: the local store used for development and demos.
+- `infra/`: the AWS CDK app (Python) that deploys everything: the backend, and a demo store
+  on one EC2 instance behind CloudFront.
+- `docker/`: the local store used for development.
 - `docs/`: documentation: [the plugin](docs/plugin.md),
   [connecting a store and signing its requests](docs/store-api.md),
   [charges and what keeps an order from being charged twice](docs/charges.md),
   [how a payment is confirmed](docs/payment-confirmation.md),
   [what the store is told](docs/notifications.md),
   [how store credentials are stored](docs/credential-storage.md),
-  [working with the local store](docs/local-development.md) and the
+  [working with the local store](docs/local-development.md),
+  [deploying to AWS](docs/deployment.md) and the
   [known gaps in the Pey API docs](docs/known-gaps.md).
 - `e2e/`: browser tests (Playwright) of the local store.
 
@@ -81,6 +84,23 @@ make reset                    # stop it and delete its data
 Ports, the WooCommerce version and the admin account can be changed in `docker/.env`; see
 [docker/.env.example](docker/.env.example).
 
+## Deploying to AWS
+
+With Docker running and AWS credentials in your shell:
+
+```sh
+make setup-infra     # the CDK app's dependencies
+make cdk-bootstrap   # once for each AWS account and region
+make deploy          # the backend and the demo store; prints what to do next
+```
+
+The stacks name no account and no region, so they deploy wherever your credentials point.
+The demo store comes up as an unconnected WooCommerce store at an https address of
+CloudFront's: connecting it takes an onboarding code and a Pey account, like any store,
+and from then on its payments are real. `make destroy` deletes the stacks and keeps the
+backend's table and encryption key. [docs/deployment.md](docs/deployment.md) covers the
+options, the costs (about 20 USD a month for both stacks) and how to operate the store.
+
 ## Development
 
 You need GNU Make, Docker, [uv](https://docs.astral.sh/uv/), Node.js 22+, PHP 8.2+ and
@@ -92,6 +112,7 @@ make lint    # ruff, mypy, PHP lint, PHPCS (WordPress standard), PHPStan, shellc
 make test    # pytest for the backend and the CDK app, PHPUnit for the plugin
 make e2e     # Playwright against the running local store (make up first)
 make synth   # cdk synth; builds the Lambda packages in Docker (arm64, emulated on x86)
+make rehearse-demo-store  # provision the demo store in an Amazon Linux container, no AWS
 make i18n    # update the plugin's translation files after changing a text
 make help    # everything else
 ```
