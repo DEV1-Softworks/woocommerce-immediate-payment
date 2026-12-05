@@ -29,9 +29,11 @@ writes or reviews the code on either side of the wire.
    creates the store and answers with the store's own two secrets. The plugin keeps those
    two and forgets the rest.
 
-Nothing can be learned about a code without spending it: there is no endpoint that says
-whether a code is valid, and a malformed, unknown, expired or used code all get the same
-answer.
+There is no endpoint that says whether a code is valid, and a malformed, unknown, expired
+or used code all get the same answer. One thing can be learned without spending a code: a
+valid code sent with a Pey API key that Pey rejects is answered `422 pey_key_rejected`
+and stays usable, so that a mistyped key can be corrected. Whoever holds a code can
+therefore tell it is valid; nobody can guess one.
 
 A store that lost its secrets, or whose credentials stopped decrypting, connects again with
 a code issued for it: `--store-id st_…` (locally `make onboarding-code STORE=st_…`). That
@@ -91,6 +93,10 @@ has to connect again with a new code.
 
 `pey_api_key`, `pey_webhook_secret` or both, after the merchant changed them in the Pey
 portal. A new key is checked with Pey first. `204`.
+
+Pey answers a key about its own transactions only. A charge that is open when the key is
+replaced cannot be confirmed with the new one and expires unpaid, so a key is best
+replaced while no order awaits payment ([operations-runbook.md](operations-runbook.md#rotating-secrets)).
 
 ### Errors
 
@@ -159,8 +165,8 @@ verified: an unauthenticated caller cannot make the backend write.
 
 [`backend/tests/vectors/store-request.json`](../backend/tests/vectors/store-request.json)
 holds one signed request with a made-up secret. The backend's tests reproduce it with plain
-HMAC and with `store_auth.sign_request`, the reference implementation; the plugin's tests
-must reproduce it too.
+HMAC and with `store_auth.sign_request`, the reference implementation, and the plugin's
+tests reproduce it with its own signer (`tests/RequestSignerTest.php`).
 
 ## What the backend stores for a store
 

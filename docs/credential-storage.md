@@ -51,16 +51,18 @@ The KMS key policy (`infra/stacks/credentials_key.py`) decides, and nothing else
   `AdministratorAccess` does not decrypt a credential.
 - **Each Lambda function that needs the key** is named in the policy by its role, with one
   statement per action, limited to the purposes it handles and to the encryption context
-  above. Today the authorizer may decrypt `store_secret` and nothing else, and the function
-  that connects stores may encrypt all four purposes and decrypt none.
+  above. The function that connects stores may encrypt all four purposes and decrypt
+  none. Each of the others may decrypt one purpose: the authorizer `store_secret`, the
+  webhook receiver `pey_webhook_secret`, the notifier `notify_secret`, and the three that
+  call Pey (`charges`, `confirmer`, `sweeper`) `pey_api_key`.
 - **The break-glass role** may decrypt, and do nothing else with the key. It exists for a
   person who has to read a credential by hand during an incident; see
   [Breaking glass](#breaking-glass).
 - `kms:CreateGrant` is given to nobody, so access cannot be handed on through grants.
 
-Right now the policy names no function: the endpoints that store and use credentials arrive
-with the next features, each adding its own line (`credentials_key.allow(...)`) to
-`infra/stacks/backend_stack.py`.
+Each of those is one line (`credentials_key.allow(...)`) in `infra/stacks/backend_stack.py`,
+and `infra/tests/test_backend_stack.py` lists them all: a function gains a purpose only by a
+change to both.
 
 This is not a wall against the account's own administrators. Someone who can change the key
 policy, replace the code of a named function, or assume its role can reach the credentials.
