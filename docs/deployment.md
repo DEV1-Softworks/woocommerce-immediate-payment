@@ -83,8 +83,9 @@ with the account that should receive the demo's payments.
    "processing" by itself within a few seconds.
 
 **It is real money.** Pey cannot cancel a QR or refund a payment. The Pey API key and the
-webhook secret go from the browser to the backend once and are kept there, encrypted. They
-are never in WordPress, in CloudFormation, or anywhere on the store's instance.
+webhook secret pass through the store once, on their way to the backend, which keeps them
+encrypted. They are never stored in WordPress or on the store's instance, and
+CloudFormation never sees them.
 
 ## What is deployed and what it costs
 
