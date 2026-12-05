@@ -5,8 +5,10 @@
     python scripts/issue_onboarding_code.py --table <TableName> --store-id st_...
 
 The first form is for a new store. The second lets an existing store connect again, which
-replaces its Pey credentials and its secrets: use it when the store lost its secrets or its
-credentials stopped decrypting.
+replaces its Pey credentials and its secrets: use it when the store lost its secrets, when
+its credentials stopped decrypting, and when the merchant wants to charge with another Pey
+API key. Nothing else can change a store's key, so a code for an existing store is the
+power to decide where that store's buyers pay: check who is asking for it.
 
 The code is printed once and cannot be shown again: only a hash of it is stored. It works
 for one connect and expires after 72 hours at most. Send it to the store's administrator

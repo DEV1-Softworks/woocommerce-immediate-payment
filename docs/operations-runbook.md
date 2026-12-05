@@ -173,8 +173,8 @@ backend.
 
 | Secret | Who rotates it | How |
 | --- | --- | --- |
-| A store's Pey API key | The merchant | Creates a new key in Pey's portal and saves the same webhook URL for it, then **Replace the Pey credentials** on the plugin's page, with the new key and the webhook secret Pey shows for it. The backend checks the new key with Pey before keeping it. |
-| A store's Pey webhook secret | The merchant | Rotates it in Pey's portal, then **Replace the Pey credentials**. Until then Pey's webhooks are refused and payments are confirmed by the sweeper, about a minute later. |
+| A store's Pey API key | You and the merchant | The merchant creates a new key in Pey's portal and saves the same webhook URL for it. You issue a code with `--store-id`. The merchant uses **Connect again** on the plugin's page, with the code, the new key and the webhook secret Pey shows for it. The backend checks the new key with Pey before keeping it. The store's two secrets are replaced too. |
+| A store's Pey webhook secret | The merchant | Rotates it in Pey's portal, then **Replace the Pey webhook secret** on the plugin's page. Until then Pey's webhooks are refused and payments are confirmed by the sweeper, about a minute later. |
 | A store's `store_secret` and `notify_secret` | You and the merchant | Issue a code with `--store-id`; the merchant uses **Connect again**. The API also has `POST /v1/stores/{store_id}/rotate-secret`, which the plugin does not call yet. |
 | The KMS key's material | AWS | Every year, by itself. Nothing is re-encrypted. |
 | The demo store's administrator password | Whoever administers that store | In WordPress. The secret in Secrets Manager keeps the password the store was installed with. |
@@ -184,8 +184,14 @@ key about its own transactions only, so a charge created with the old key cannot
 confirmed with the new one: it expires unpaid in the backend even if the buyer paid. A
 charge lives six minutes, and up to about 26 when the buyer keeps switching method. If a
 key had to be replaced at once, the merchant compares the orders of that half hour with
-their Pey account. The order of the steps is: create the new key in Pey, replace it in
-the plugin, then delete the old key in Pey.
+their Pey account. The order of the steps is: create the new key in Pey, connect again
+with it, then delete the old key in Pey.
+
+**Why a new key needs you.** The key decides whose Pey account a store's buyers pay into.
+If the store could change it with its own signature, a copy of its WordPress database
+would be enough to send its payments elsewhere. So no signed request takes a key, and a
+merchant who asks for a code for an existing store is asking for exactly that power:
+check that the request comes from the merchant before issuing one.
 
 The backend itself has no secret of its own to rotate: no API key, no shared password, no
 environment variable holding one.
@@ -291,6 +297,7 @@ fields @timestamp, @message
 | `store request denied` | `authorizer` | A signed request was refused; `reason` says why. Occasional ones are noise. Many for one store: its clock is off by more than five minutes, or its secrets are not the backend's (connect again). At `ERROR`: the store's secret did not decrypt |
 | `store connected` | `stores` | A store connected (`reconnect` says whether again) |
 | `pey rejected the api key` | `stores` | A merchant typed a key Pey does not accept |
+| `pey webhook secret replaced` | `stores` | A store replaced its Pey webhook secret with a signed request. Expected after the merchant rotated it in Pey. Unexpected, with that store's webhooks failing afterwards: its `store_secret` may be in other hands (issue a code and have it connect again) |
 | `the store's pey api key cannot be read` | `charges` | The stored key did not decrypt: the store must connect again |
 | `instrument not created` | `charges` | Pey did not create a QR, a request or a link; `failure` says why. `pey_key_rejected` is the first sign that a store's key stopped working, and `pey_unreachable` or `pey_outcome_unknown` for several stores that Pey is in trouble. At `ERROR` (`not_sent`) the fault is ours |
 | `instrument abandoned while being created` | `charges` | The function died while at Pey. The instrument is written off, never sent again |
@@ -410,8 +417,8 @@ when it started and when it ended. The alarm sends no notice when it ends.
 
 Its buyers cannot get a QR: `instrument not created` with `failure` = `pey_key_rejected`
 in the log of `charges`, and `store left for the next run` in the sweeper's while a
-charge of that store is still open. The merchant replaces the key
-([rotating secrets](#rotating-secrets)).
+charge of that store is still open. The merchant needs a new key and a code from you to
+connect again with it ([rotating secrets](#rotating-secrets)).
 
 Charges that were open under the old key are not confirmed by the new one, and how they
 end depends on what Pey answers the new key about them:
@@ -450,10 +457,11 @@ policy. Treat every store's Pey credentials as exposed:
 
 1. In CloudTrail, find the `AssumeRole` and `Decrypt` events for the role and the key:
    who, from where, and which stores (the encryption context names each one).
-2. Have the affected merchants create new API keys in Pey and replace them
-   ([rotating secrets](#rotating-secrets)), then delete the old keys.
-3. Issue `--store-id` codes so those stores also get new secrets of their own.
-4. Close the way in: the role's trust policy (`breakGlassPrincipals`), the key policy.
+2. Have the affected merchants create new API keys in Pey, issue each of them a
+   `--store-id` code, and have them connect again with the new key
+   ([rotating secrets](#rotating-secrets)). That replaces the stores' own secrets too.
+   Then they delete the old keys in Pey.
+3. Close the way in: the role's trust policy (`breakGlassPrincipals`), the key policy.
 
 ### The KMS key was disabled or scheduled for deletion
 

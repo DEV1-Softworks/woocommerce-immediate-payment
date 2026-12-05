@@ -49,6 +49,8 @@ live in `docs/known-gaps.md`.
   saves the URL in Pey, then enters the API key and the revealed secret; one connect request
   carries code, key and secret. Never split the credentials across requests, and never
   add an endpoint that tells whether an onboarding code is valid before connect.
+- A new API key means a new webhook to save and a new secret, so a store changes its key
+  the same way it connected: one connect request, with a code issued for that store.
 - Signed with Standard Webhooks. `webhook-id` is the dedup key. The docs do not name
   `webhook-timestamp`; we require it, as the standard does (`docs/known-gaps.md`, gap 14).
 - The payload is only a hint: take the event type and the id to ask Pey about, nothing else.

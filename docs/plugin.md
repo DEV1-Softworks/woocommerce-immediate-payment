@@ -41,13 +41,27 @@ A connected store sees, on the same page:
 | Part | Shows or does |
 | --- | --- |
 | Connection | Whether the backend accepts the store's requests right now (one signed request, five seconds at most), the backend, the store id, where the backend sends notifications, and the webhook URL that must be in the Pey portal |
-| Replace the Pey credentials | Sends a new API key, a new webhook secret or both to the backend, after the merchant changed them in Pey |
-| Connect again | The same form, for a new code issued for this store |
+| Replace the Pey webhook secret | Sends a new webhook secret to the backend, after the merchant rotated it in Pey. The form has no field for an API key |
+| Connect again | The same form, for a new code issued for this store. Connecting (here, or with `wp cobro-inmediato connect`) is the only way to charge with another Pey API key |
 | Disconnect | Forgets the connection kept in this site. The store at the backend is not touched |
 
 No secret is ever printed: the store's two cannot be read from the page, and Pey's two are
 not in WordPress to begin with. When the connection is defined in `wp-config.php` (below),
 the page shows it and offers neither "Connect again" nor "Disconnect".
+
+**A Pey API key is changed only by connecting again.** What this site keeps
+(`store_secret`) is enough to create charges, and a copy of it must not be enough to
+change the account those charges are paid into. So the plugin never sends a Pey API key in
+a signed request (`test_a_pey_api_key_posted_to_the_form_is_never_sent`), the backend
+would refuse one, and a new key needs an onboarding code that the operator issues for
+this store.
+
+A store whose connection is in `wp-config.php` is not connected by the page or by the
+command while the constants are there
+(`test_a_fixed_store_is_not_connected_by_any_caller_and_nothing_is_sent`): connecting
+issues new secrets, and the file would keep the old ones. Its administrator takes the
+four constants out, connects again, and copies the two new secrets from the option
+`cobro_inmediato_connection` back into the file. Nobody has tried that path end to end.
 
 Every form is an `admin-post.php` action that checks the `manage_woocommerce` capability
 and its own nonce before reading anything, and answers with a redirect. What it has to say

@@ -106,6 +106,30 @@ test('the wizard connects the store and WordPress keeps no Pey credential', asyn
 	expect(wp('db', 'search', webhookSecret.slice(6), '--all-tables')).toBe('');
 });
 
+test('a connected store replaces its webhook secret, and has nowhere to enter a Pey API key without a code', async ({ page }) => {
+	await page.goto(CONNECTION_PAGE);
+	await expect(page.locator('.cobro-inmediato-status.is-ok')).toBeVisible();
+
+	// The one field for a key is in the form that also takes an onboarding code.
+	await expect(page.locator('input[name="pey_api_key"]')).toHaveCount(1);
+	await expect(
+		page.locator('form.cobro-inmediato-connect:has(input[name="onboarding_code"]) input[name="pey_api_key"]'),
+	).toHaveCount(1);
+
+	const form = page.locator('form:has(input[name="action"][value="cobro_inmediato_pey_webhook_secret"])');
+	await expect(form.locator('input:not([type="hidden"])')).toHaveCount(1);
+	const webhookSecret = `whsec_${randomBytes(24).toString('base64')}`;
+	await form.locator('input[name="pey_webhook_secret"]').fill(webhookSecret);
+	await form.locator('button[type="submit"]').click();
+	await expect(page.locator('.notice-success')).toBeVisible();
+	await expect(page.locator('.cobro-inmediato-status.is-ok')).toBeVisible();
+
+	// The new secret went to the backend and stayed nowhere here. The payments of the
+	// tests that follow are announced by webhooks signed with it.
+	expect(await page.content()).not.toContain(webhookSecret);
+	expect(wp('db', 'search', webhookSecret.slice(6), '--all-tables')).toBe('');
+});
+
 test('a visitor who is not signed in gets nowhere near the connection', async ({ browser }) => {
 	const context = await browser.newContext({ storageState: undefined });
 	const page = await context.newPage();

@@ -70,6 +70,9 @@ paths:
   and `NONCE#` items. An onboarding code is a `Secret`, only its hash is stored, and every
   way it can be wrong gets the same answer. Writes that belong together go in one
   transaction, with credentials sealed by `CredentialVault.seal`.
+- A store's Pey API key is written by `connect` and by nothing else. Never let a signed
+  store route take or change one: `store_secret` lives in WordPress, and the key decides
+  whose account is paid. The same goes for `site_url`.
 - Store credentials (`cobro_inmediato/credentials.py`): `credential_vault()` is the only way
   to store or read a Pey API key, a Pey webhook secret, a `store_secret` or a
   `notify_secret`; they are `CREDENTIAL#<purpose>` items under their `STORE#`. `get` is one

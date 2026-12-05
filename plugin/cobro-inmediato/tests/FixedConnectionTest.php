@@ -68,6 +68,30 @@ final class FixedConnectionTest extends TestCase {
 		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
 	}
 
+	/**
+	 * `wp cobro-inmediato connect` calls this directly. Connecting would retire the
+	 * secrets in the file and lock the store out.
+	 */
+	public function test_a_fixed_store_is_not_connected_by_any_caller_and_nothing_is_sent(): void {
+		self::define_all();
+		$refused = false;
+
+		try {
+			Connection::establish(
+				'https://api.example.com',
+				COBRO_INMEDIATO_TEST_STORE_ID . '.' . str_repeat( 'k', 43 ),
+				'pey-test-key',
+				'whsec_UEVZLVdFQkhPT0stU0VDUkVULU5PVC1TVE9SRUQ=' // gitleaks:allow -- made up.
+			);
+		} catch ( \InvalidArgumentException $error ) {
+			$refused = str_contains( $error->getMessage(), 'wp-config.php' );
+		}
+
+		self::assertTrue( $refused );
+		self::assertSame( array(), FakeWordPress::$requests );
+		self::assertSame( array(), FakeWordPress::$options );
+	}
+
 	public function test_the_disconnect_form_does_not_touch_a_fixed_store(): void {
 		self::define_all();
 		FakeWordPress::$options[ Connection::OPTION ] = array( 'store_id' => 'left alone' );
@@ -79,12 +103,12 @@ final class FixedConnectionTest extends TestCase {
 		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
 	}
 
-	public function test_the_pey_credentials_of_a_fixed_store_can_still_be_replaced(): void {
+	public function test_the_pey_webhook_secret_of_a_fixed_store_can_still_be_replaced(): void {
 		self::define_all();
-		$_POST = array( 'pey_api_key' => 'pey-new-key-0002' );
+		$_POST = array( 'pey_webhook_secret' => 'whsec_QS1ORVctV0VCSE9PSy1TRUNSRVQtTUFERS1VUA==' ); // gitleaks:allow -- made up.
 		FakeWordPress::answer( 204, '' );
 
-		ConnectionActions::pey_credentials();
+		ConnectionActions::pey_webhook_secret();
 
 		self::assertCount( 1, FakeWordPress::$requests );
 		self::assertSame( Flash::SUCCESS, ConnectionActions::said()['type'] ?? null );

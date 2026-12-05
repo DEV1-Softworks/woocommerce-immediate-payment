@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Spanish (Mexico)\n"
 "Last-Translator: \n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-04T23:34:10+00:00\n"
+"PO-Revision-Date: 2026-12-05T15:19:26+00:00\n"
 "POT-Creation-Date: 2026-12-04T23:34:10+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Cobro Inmediato for WooCommerce 0.1.0\n"
@@ -31,8 +31,11 @@ msgstr "La tienda quedó conectada. Revisa abajo que la URL del webhook sea la q
 msgid "This store is not connected."
 msgstr "Esta tienda no está conectada."
 
-msgid "The backend now uses the Pey credentials you entered."
-msgstr "El backend ya usa las credenciales de Pey que ingresaste."
+msgid "The value has a space, a line break or a character that it cannot have. Paste it exactly as you copied it."
+msgstr "El valor tiene un espacio, un salto de línea o un carácter que no puede llevar. Pégalo exactamente como lo copiaste."
+
+msgid "The backend now uses the Pey webhook secret you entered."
+msgstr "El backend ya usa el secreto del webhook de Pey que ingresaste."
 
 msgid "The connection was forgotten, and the payment method is no longer offered at checkout. The store still exists at the backend: to connect again, ask your operator for a new onboarding code for this store."
 msgstr "Se olvidó la conexión y el método de pago ya no se ofrece al finalizar la compra. La tienda sigue existiendo en el backend: para volver a conectarla, pide a tu operador un nuevo código de conexión para esta tienda."
@@ -57,25 +60,19 @@ msgstr "No se pudo contactar al backend o no respondió a tiempo. Revisa la URL 
 msgid "The backend did not connect the store (%1$s, HTTP %2$d). Check the backend URL with your operator."
 msgstr "El backend no conectó la tienda (%1$s, HTTP %2$d). Revisa la URL del backend con tu operador."
 
-msgid "Pey did not accept the API key. Nothing was changed."
-msgstr "Pey no aceptó la llave de API. No se cambió nada."
-
-msgid "Pey did not answer, so the key could not be checked. Nothing was changed. Try again in a few minutes."
-msgstr "Pey no respondió, así que no se pudo comprobar la llave. No se cambió nada. Inténtalo de nuevo en unos minutos."
-
-msgid "The backend did not accept one of the values. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed."
-msgstr "El backend no aceptó uno de los valores. El secreto del webhook es el que Pey muestra para la URL del webhook (empieza con whsec_). No se cambió nada."
+msgid "The backend did not accept the value. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed."
+msgstr "El backend no aceptó el valor. El secreto del webhook es el que Pey muestra para la URL del webhook (empieza con whsec_). No se cambió nada."
 
 msgid "The backend no longer accepts this store. Connect it again with a new onboarding code issued for it."
 msgstr "El backend ya no acepta esta tienda. Conéctala de nuevo con un código de conexión nuevo emitido para ella."
 
-msgid "The backend could not be reached or did not answer in time. Try again, and enter both values again: it is not known whether they were replaced."
-msgstr "No se pudo contactar al backend o no respondió a tiempo. Inténtalo de nuevo e ingresa otra vez ambos valores: no se sabe si se reemplazaron."
+msgid "The backend could not be reached or did not answer in time. Try again: it is not known whether the secret was replaced."
+msgstr "No se pudo contactar al backend o no respondió a tiempo. Inténtalo de nuevo: no se sabe si el secreto se reemplazó."
 
 #. translators: 1: an error code, 2: an HTTP status.
 #, php-format
-msgid "The backend did not replace the Pey credentials (%1$s, HTTP %2$d)."
-msgstr "El backend no reemplazó las credenciales de Pey (%1$s, HTTP %2$d)."
+msgid "The backend did not replace the Pey webhook secret (%1$s, HTTP %2$d)."
+msgstr "El backend no reemplazó el secreto del webhook de Pey (%1$s, HTTP %2$d)."
 
 msgid "You are not allowed to manage this store's payments."
 msgstr "No tienes permiso para administrar los pagos de esta tienda."
@@ -143,14 +140,17 @@ msgstr "Aún no está activado: los compradores no lo ven al finalizar la compra
 msgid "Payment method settings"
 msgstr "Ajustes del método de pago"
 
-msgid "This connection is defined in wp-config.php. To change it or remove it, edit that file."
-msgstr "Esta conexión está definida en wp-config.php. Para cambiarla o quitarla, edita ese archivo."
+msgid "This connection is defined in wp-config.php. To change it or remove it, edit that file. To connect again, remove the four COBRO_INMEDIATO_ constants from it first: a new connection issues new secrets."
+msgstr "Esta conexión está definida en wp-config.php. Para cambiarla o quitarla, edita ese archivo. Para conectar de nuevo, quita primero de ahí las cuatro constantes COBRO_INMEDIATO_: una conexión nueva emite secretos nuevos."
 
 msgid "Connect again"
 msgstr "Conectar de nuevo"
 
-msgid "Only needed if the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces the Pey credentials too."
-msgstr "Solo hace falta si el backend dejó de aceptar esta tienda o si tu operador te lo pidió. Requiere un código de conexión nuevo emitido para esta tienda, y también reemplaza las credenciales de Pey."
+msgid "Needed to charge with another Pey API key, and when the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces both Pey credentials and the secrets kept in this site."
+msgstr "Hace falta para cobrar con otra llave de API de Pey, y cuando el backend dejó de aceptar esta tienda o tu operador te lo pidió. Requiere un código de conexión nuevo emitido para esta tienda, y reemplaza las dos credenciales de Pey y los secretos que guarda este sitio."
+
+msgid "If the API key changes, do it while no order is waiting to be paid: a payment made to a charge of the old key cannot be confirmed with the new one."
+msgstr "Si vas a cambiar la llave de API, hazlo cuando ningún pedido esté esperando su pago: un pago hecho a un cobro de la llave anterior no se puede confirmar con la nueva."
 
 msgid "I have a new onboarding code"
 msgstr "Tengo un código de conexión nuevo"
@@ -224,17 +224,14 @@ msgstr "A dónde envía sus avisos el backend. Cámbiala solo si el backend lleg
 msgid "Connect this store"
 msgstr "Conectar esta tienda"
 
-msgid "Replace the Pey credentials"
-msgstr "Reemplazar las credenciales de Pey"
+msgid "Replace the Pey webhook secret"
+msgstr "Reemplazar el secreto del webhook de Pey"
 
-msgid "After you change the API key or rotate the webhook secret in the Pey portal, enter the new value here. Leave a field empty to keep what the backend has. Neither value is stored in WordPress, and neither can be shown again."
-msgstr "Después de cambiar la llave de API o de rotar el secreto del webhook en el portal de Pey, ingresa aquí el valor nuevo. Deja un campo vacío para conservar lo que tiene el backend. Ninguno de los dos valores se guarda en WordPress ni se puede volver a mostrar."
+msgid "After you rotate the webhook secret in the Pey portal, enter the new one here. It is not stored in WordPress and cannot be shown again."
+msgstr "Después de rotar el secreto del webhook en el portal de Pey, ingresa aquí el nuevo. No se guarda en WordPress ni se puede volver a mostrar."
 
-msgid "New Pey API key"
-msgstr "Nueva llave de API de Pey"
-
-msgid "Its webhook URL in the Pey portal must be the one shown above."
-msgstr "Su URL de webhook en el portal de Pey debe ser la que se muestra arriba."
+msgid "To charge with another Pey API key, connect this store again with a new onboarding code that your operator issues for it. The key cannot be changed from here, so that a copy of what this site keeps is not enough to change the account your buyers pay into."
+msgstr "Para cobrar con otra llave de API de Pey, conecta esta tienda de nuevo con un código de conexión nuevo que tu operador emita para ella. La llave no se puede cambiar desde aquí, para que una copia de lo que guarda este sitio no baste para cambiar la cuenta a la que pagan tus compradores."
 
 msgid "New Pey webhook secret"
 msgstr "Nuevo secreto del webhook de Pey"
@@ -322,6 +319,9 @@ msgstr "Se acaba de revisar con el backend: no hay novedades."
 msgid "Checked with the backend just now: the charge is over, and the order is up to date."
 msgstr "Se acaba de revisar con el backend: el cobro terminó y el pedido está al día."
 
+msgid "This store's connection is defined in wp-config.php. Remove the four COBRO_INMEDIATO_ constants from that file before connecting: a new connection issues new secrets, and the file would keep the old ones."
+msgstr "La conexión de esta tienda está definida en wp-config.php. Quita de ese archivo las cuatro constantes COBRO_INMEDIATO_ antes de conectar: una conexión nueva emite secretos nuevos, y el archivo se quedaría con los anteriores."
+
 msgid "The backend URL must be an https address with nothing after the host."
 msgstr "La URL del backend debe ser una dirección https sin nada después del host."
 
@@ -331,8 +331,8 @@ msgstr "El código de conexión está incompleto. Pégalo exactamente como lo re
 msgid "The Pey API key and the Pey webhook secret are both required."
 msgstr "La llave de API de Pey y el secreto del webhook de Pey son obligatorios."
 
-msgid "Enter the Pey API key, the Pey webhook secret or both."
-msgstr "Ingresa la llave de API de Pey, el secreto del webhook de Pey o ambos."
+msgid "Enter the new Pey webhook secret."
+msgstr "Ingresa el nuevo secreto del webhook de Pey."
 
 msgid "Instant CoDi payments: a QR code, a request sent to the buyer's phone or a payment link. The order is completed as soon as the payment is confirmed."
 msgstr "Cobros inmediatos con CoDi: un código QR, una solicitud enviada al celular del comprador o una liga de pago. El pedido se completa en cuanto se confirma el pago."

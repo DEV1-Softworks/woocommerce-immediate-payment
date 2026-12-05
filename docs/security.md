@@ -31,7 +31,7 @@ explains them and says what they do not cover.
 | --- | --- | --- | --- |
 | A store's Pey API key | Encrypted in DynamoDB; in the memory of one Lambda call | Act as the merchant at Pey | Be anyone who reads the table or the logs: it is in neither in the clear |
 | A store's Pey webhook secret | The same | Send the backend a webhook that verifies | Mark anything paid. The backend then asks Pey, and Pey knows of no such payment |
-| A store's `store_secret` | Encrypted in DynamoDB; in the store's WordPress (an option, or `wp-config.php`) | Create and read charges of that one store, lock it out, and **replace its Pey API key with another one**: the store's orders are then paid into the thief's Pey account and still marked paid | Touch another store. Read the store's Pey key: no route returns it |
+| A store's `store_secret` | Encrypted in DynamoDB; in the store's WordPress (an option, or `wp-config.php`) | Create and read charges of that one store, which are paid into the merchant's own Pey account. Lock the store out. Replace its Pey webhook secret, which makes the backend refuse Pey's webhooks and accept the thief's; payments are then confirmed about a minute later, by the sweeper | Change the store's Pey API key, and so where its buyers' money goes: no signed route takes one. Change where the store is notified. Touch another store. Read the store's Pey key: no route returns it |
 | A store's `notify_secret` | The same | Send the store a notification that verifies. Knowing an order's charge id and the hash of its key as well, add a note about an extra payment to that order | Change an order's status. The plugin reads the charge from the backend with its own signed request and follows that |
 | An onboarding code | The operator's terminal, once; the merchant's hands. A hash in DynamoDB for 72 hours | Connect a store in the merchant's place, with the thief's own Pey account. Tell that the code is valid, by trying it with a key Pey rejects | Use it twice, or after the merchant did. Guess one: it has 256 random bits |
 | An order key (WooCommerce's) | The buyer's browser, the order's emails | See that order's payment page and its QR, as on any WooCommerce store, and have a CoDi request sent to any phone number: one at a time, five instruments for a charge at most | Read anything else. The plugin's routes answer a wrong key and a missing order alike |
@@ -42,21 +42,27 @@ Three things follow from the table.
   there to take.
 - The two secrets that guard public doors (Pey's webhook secret, `notify_secret`) do not
   move money or an order by themselves.
-- **`store_secret` is worth more than it should be.** It is enough to call
-  `PUT /v1/stores/{store_id}/pey-credentials`, so a copy of a store's database (a backup,
-  an SQL injection in some other plugin) is enough to divert that store's payments,
-  without control of the site. Two things close this, and neither is enforced today:
-  keeping the store's secrets in `wp-config.php` instead of the database
-  ([plugin.md](plugin.md#what-is-stored)), and requiring an operator's onboarding code to
-  change a Pey API key, as connecting again already does. `pey credentials replaced` in
-  the log of the `stores` function records every change.
+- **A copy of what WordPress keeps cannot change where the money goes.** A store's Pey
+  API key is set by a connect request and by nothing else, and a connect request needs
+  an onboarding code that only the operator can issue. A copy of a store's database (a
+  backup, an SQL injection that reads) holds `store_secret`, and that is not enough: the
+  one signed route that touches a Pey credential takes the webhook secret and refuses a
+  body that carries a key (`test_a_signed_request_cannot_change_the_pey_api_key`,
+  `test_the_route_that_took_a_pey_api_key_is_gone`). Until this was changed, that route
+  took a key too. `store connected` with `reconnect` true, in the log of the `stores`
+  function, records every change of a key. Whoever can write to the store's database is
+  another matter: they can point the store at a backend of their own, as they can change
+  anything else in the store. Keeping the store's secrets in `wp-config.php` instead of
+  the database ([plugin.md](plugin.md#what-is-stored)) is still worth doing, for what
+  `store_secret` can do.
 
 ## The eight rules
 
 ### 1. Pey credentials exist in three places only
 
-In the connect request, in transit. In DynamoDB, as a KMS ciphertext bound to its store
-and its purpose. In the memory of the one Lambda invocation that needs it.
+In transit, in the request that sets it: the connect request, and for a webhook secret
+rotated in Pey the request that replaces it. In DynamoDB, as a KMS ciphertext bound to
+its store and its purpose. In the memory of the one Lambda invocation that needs it.
 
 - `CredentialVault` (`backend/src/cobro_inmediato/credentials.py`) is the only code that
   stores or reads one. It calls `kms:Encrypt` and `kms:Decrypt` directly, with an
@@ -248,8 +254,13 @@ skips every check that would connect a store or create a charge.
   in CloudTrail; nothing here prevents them.
 - **A store's own administrator.** They hold the store's secrets and can do what the
   store can.
-- **A stolen `store_secret`,** which is enough to replace that store's Pey API key and so
-  to divert its payments ([above](#what-each-secret-is-worth-to-a-thief)).
+- **A stolen `store_secret`,** for what it is still worth: charges in the store's name,
+  a locked-out store, a replaced webhook secret
+  ([above](#what-each-secret-is-worth-to-a-thief)). It no longer changes the store's Pey
+  API key.
+- **A stolen onboarding code that was issued for an existing store.** It replaces that
+  store's Pey API key. It is the operator's to keep: sent over a private channel, good
+  for 72 hours at most, cancelled by a newer one.
 - **CoDi requests to strangers.** Anyone on an order's payment page can have a request
   sent to any ten-digit number, and orders are free to place. The limits are one pending
   request and five instruments for each charge.
@@ -270,8 +281,8 @@ skips every check that would connect a store or create a charge.
 - **The demo store** as a production site: no backups, no web application firewall, no
   automatic operating-system updates.
 
-Not done, and worth doing before many merchants depend on it: closing the `store_secret`
-gap above, a review by someone who did not write the code, and a penetration test.
+Not done, and worth doing before many merchants depend on it: a review by someone who did
+not write the code, and a penetration test.
 
 ## Reporting a vulnerability
 

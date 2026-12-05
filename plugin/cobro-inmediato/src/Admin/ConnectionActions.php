@@ -15,7 +15,7 @@ use CobroInmediato\Connection;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Connects the store, replaces its Pey credentials and disconnects it.
+ * Connects the store, replaces its Pey webhook secret and disconnects it.
  *
  * Each action checks the capability and its own nonce before it reads anything, leaves a
  * message for the administrator and answers with a redirect to the connection page. The
@@ -24,10 +24,10 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ConnectionActions {
 
-	public const CAPABILITY      = 'manage_woocommerce';
-	public const CONNECT         = 'cobro_inmediato_connect';
-	public const PEY_CREDENTIALS = 'cobro_inmediato_pey_credentials';
-	public const DISCONNECT      = 'cobro_inmediato_disconnect';
+	public const CAPABILITY         = 'manage_woocommerce';
+	public const CONNECT            = 'cobro_inmediato_connect';
+	public const PEY_WEBHOOK_SECRET = 'cobro_inmediato_pey_webhook_secret';
+	public const DISCONNECT         = 'cobro_inmediato_disconnect';
 
 	private const SCOPE      = 'connection';
 	private const LOG_SOURCE = 'cobro-inmediato';
@@ -37,7 +37,7 @@ final class ConnectionActions {
 	 */
 	public static function register(): void {
 		add_action( 'admin_post_' . self::CONNECT, array( self::class, 'handle_connect' ) );
-		add_action( 'admin_post_' . self::PEY_CREDENTIALS, array( self::class, 'handle_pey_credentials' ) );
+		add_action( 'admin_post_' . self::PEY_WEBHOOK_SECRET, array( self::class, 'handle_pey_webhook_secret' ) );
 		add_action( 'admin_post_' . self::DISCONNECT, array( self::class, 'handle_disconnect' ) );
 	}
 
@@ -50,10 +50,10 @@ final class ConnectionActions {
 	}
 
 	/**
-	 * The form that replaces the Pey credentials was submitted.
+	 * The form that replaces the Pey webhook secret was submitted.
 	 */
-	public static function handle_pey_credentials(): void {
-		self::pey_credentials();
+	public static function handle_pey_webhook_secret(): void {
+		self::pey_webhook_secret();
 		self::back();
 	}
 
@@ -108,38 +108,39 @@ final class ConnectionActions {
 	}
 
 	/**
-	 * Replaces the Pey credentials the backend keeps for this store.
+	 * Replaces the Pey webhook secret the backend keeps for this store.
+	 *
+	 * It reads no Pey API key: a key is changed by connecting again, with a new onboarding
+	 * code issued for the store.
 	 */
-	public static function pey_credentials(): void {
+	public static function pey_webhook_secret(): void {
 		self::require_capability();
-		check_admin_referer( self::PEY_CREDENTIALS );
+		check_admin_referer( self::PEY_WEBHOOK_SECRET );
 
-		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Credentials: sanitize_text_field() would alter some of them. Input::credential() takes each one whole or refuses it.
-		$api_key    = Input::credential( wp_unslash( $_POST['pey_api_key'] ?? '' ) );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A credential: sanitize_text_field() would alter some of them. Input::credential() takes it whole or refuses it.
 		$pey_secret = Input::credential( wp_unslash( $_POST['pey_webhook_secret'] ?? '' ) );
-		// phpcs:enable
 
 		$connection = Connection::current();
 		if ( null === $connection ) {
 			self::say( Flash::ERROR, __( 'This store is not connected.', 'cobro-inmediato' ) );
 			return;
 		}
-		if ( null === $api_key || null === $pey_secret ) {
-			self::say( Flash::ERROR, self::not_a_credential_message() );
+		if ( null === $pey_secret ) {
+			self::say( Flash::ERROR, __( 'The value has a space, a line break or a character that it cannot have. Paste it exactly as you copied it.', 'cobro-inmediato' ) );
 			return;
 		}
 
 		try {
-			$connection->replace_pey_credentials( $api_key, $pey_secret );
+			$connection->replace_pey_webhook_secret( $pey_secret );
 		} catch ( \InvalidArgumentException $error ) {
 			self::say( Flash::ERROR, $error->getMessage() );
 			return;
 		} catch ( BackendException $error ) {
-			self::log( 'replace the Pey credentials', $error );
+			self::log( 'replace the Pey webhook secret', $error );
 			self::say( Flash::ERROR, self::replace_refusal( $error ) );
 			return;
 		}
-		self::say( Flash::SUCCESS, __( 'The backend now uses the Pey credentials you entered.', 'cobro-inmediato' ) );
+		self::say( Flash::SUCCESS, __( 'The backend now uses the Pey webhook secret you entered.', 'cobro-inmediato' ) );
 	}
 
 	/**
@@ -185,28 +186,24 @@ final class ConnectionActions {
 	}
 
 	/**
-	 * What to tell the administrator when the backend did not replace the Pey credentials.
+	 * What to tell the administrator when the backend did not replace the Pey webhook secret.
 	 *
 	 * @param BackendException $error What the backend answered.
 	 */
 	public static function replace_refusal( BackendException $error ): string {
 		switch ( $error->error_code ) {
-			case 'pey_key_rejected':
-				return __( 'Pey did not accept the API key. Nothing was changed.', 'cobro-inmediato' );
-			case 'pey_unavailable':
-				return __( 'Pey did not answer, so the key could not be checked. Nothing was changed. Try again in a few minutes.', 'cobro-inmediato' );
 			case 'invalid_request':
-				return __( 'The backend did not accept one of the values. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed.', 'cobro-inmediato' );
+				return __( 'The backend did not accept the value. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed.', 'cobro-inmediato' );
 			case BackendException::NOT_AUTHORIZED:
 			case 'forbidden':
 				return __( 'The backend no longer accepts this store. Connect it again with a new onboarding code issued for it.', 'cobro-inmediato' );
 		}
 		if ( $error->is_temporary() ) {
-			return __( 'The backend could not be reached or did not answer in time. Try again, and enter both values again: it is not known whether they were replaced.', 'cobro-inmediato' );
+			return __( 'The backend could not be reached or did not answer in time. Try again: it is not known whether the secret was replaced.', 'cobro-inmediato' );
 		}
 		return sprintf(
 			/* translators: 1: an error code, 2: an HTTP status. */
-			__( 'The backend did not replace the Pey credentials (%1$s, HTTP %2$d).', 'cobro-inmediato' ),
+			__( 'The backend did not replace the Pey webhook secret (%1$s, HTTP %2$d).', 'cobro-inmediato' ),
 			$error->error_code,
 			$error->status
 		);

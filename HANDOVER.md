@@ -95,10 +95,11 @@ the first real payment is what tells whether the guesses were right. It costs on
 5. **Take over the repository:** protect `master` and `develop` (neither is protected
    now), turn on GitHub's private vulnerability reporting (it is off), and decide where
    security reports should go ([docs/security.md](docs/security.md#reporting-a-vulnerability)).
-6. **Decide about `store_secret`.** It is enough to replace a store's Pey API key, which
-   makes a copy of a store's database enough to divert its payments
-   ([docs/security.md](docs/security.md#what-each-secret-is-worth-to-a-thief)). Closing
-   it is a small change to one route.
+6. **Keep onboarding codes as the secret they are.** A code issued for an existing store
+   (`--store-id`) is the one thing that changes that store's Pey API key, and so where
+   its buyers' money goes
+   ([docs/security.md](docs/security.md#what-each-secret-is-worth-to-a-thief)). Decide
+   who may issue them and how they reach a merchant.
 7. **Before publishing the plugin:** set `Author` in `cobro-inmediato.php` and
    `Contributors` in `readme.txt`, and have a native speaker read the Mexican Spanish
    translation, which so far only its author has read.
@@ -255,7 +256,8 @@ these reasons.
   version of the plugin does not replace the instance. It is connected to the backend by
   hand, so no Pey credential and no onboarding code passes through CloudFormation.
 - **Two routes were added:** `GET /v1/stores/{store_id}`, for the plugin to test its
-  connection, and `PUT /v1/stores/{store_id}/pey-credentials`.
+  connection, and `PUT /v1/stores/{store_id}/pey-webhook-secret`, for a webhook secret
+  rotated in Pey. A store's Pey API key changes only by connecting again.
 
 **Owed:**
 
@@ -268,8 +270,9 @@ these reasons.
 
 ## Known limits
 
-- **A store's `store_secret` is enough to replace its Pey API key,** and so to divert its
-  payments ([docs/security.md](docs/security.md#what-each-secret-is-worth-to-a-thief)).
+- **Changing a store's Pey API key takes the operator.** The merchant asks for an
+  onboarding code and connects again; nothing in WordPress is enough
+  ([docs/security.md](docs/security.md#what-each-secret-is-worth-to-a-thief)).
 - **Anyone on a payment page can have a CoDi request sent to any phone number.**
 - **A second payment whose webhook is lost is not seen.** The backend stops asking Pey
   about a charge once it is closed.

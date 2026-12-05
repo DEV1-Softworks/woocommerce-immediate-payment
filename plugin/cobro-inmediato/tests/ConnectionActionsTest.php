@@ -96,9 +96,9 @@ final class ConnectionActionsTest extends TestCase {
 	 */
 	public static function actions(): array {
 		return array(
-			'connect'         => array( array( ConnectionActions::class, 'connect' ), ConnectionActions::CONNECT ),
-			'pey credentials' => array( array( ConnectionActions::class, 'pey_credentials' ), ConnectionActions::PEY_CREDENTIALS ),
-			'disconnect'      => array( array( ConnectionActions::class, 'disconnect' ), ConnectionActions::DISCONNECT ),
+			'connect'            => array( array( ConnectionActions::class, 'connect' ), ConnectionActions::CONNECT ),
+			'pey webhook secret' => array( array( ConnectionActions::class, 'pey_webhook_secret' ), ConnectionActions::PEY_WEBHOOK_SECRET ),
+			'disconnect'         => array( array( ConnectionActions::class, 'disconnect' ), ConnectionActions::DISCONNECT ),
 		);
 	}
 
@@ -298,34 +298,57 @@ final class ConnectionActionsTest extends TestCase {
 		self::assertStringContainsString( $expected, ConnectionActions::connect_refusal( $error ) );
 	}
 
-	public function test_replacing_only_the_key_sends_only_the_key_in_a_signed_request(): void {
+	public function test_replacing_the_webhook_secret_sends_it_alone_in_a_signed_request(): void {
 		self::connected();
-		$_POST = array(
-			'pey_api_key'        => 'pey-new-key-0002',
-			'pey_webhook_secret' => '',
-		);
+		$_POST = array( 'pey_webhook_secret' => self::PEY_WEBHOOK_SECRET );
 		FakeWordPress::answer( 204, '' );
 
-		ConnectionActions::pey_credentials();
+		ConnectionActions::pey_webhook_secret();
 
 		self::assertCount( 1, FakeWordPress::$requests );
 		$request = FakeWordPress::$requests[0];
-		self::assertSame( 'https://api.example.com/v1/stores/' . COBRO_INMEDIATO_TEST_STORE_ID . '/pey-credentials', $request['url'] );
+		self::assertSame( 'https://api.example.com/v1/stores/' . COBRO_INMEDIATO_TEST_STORE_ID . '/pey-webhook-secret', $request['url'] );
 		self::assertSame( 'PUT', $request['args']['method'] );
-		self::assertSame( array( 'pey_api_key' => 'pey-new-key-0002' ), json_decode( $request['args']['body'], true ) );
+		self::assertSame( array( 'pey_webhook_secret' => self::PEY_WEBHOOK_SECRET ), json_decode( $request['args']['body'], true ) );
 		self::assertArrayHasKey( 'webhook-signature', $request['args']['headers'] );
 		self::assertSame( Flash::SUCCESS, ConnectionActions::said()['type'] ?? null );
 	}
 
-	public function test_replacing_the_pey_credentials_keeps_neither_anywhere(): void {
+	/**
+	 * The secrets this site keeps must not be enough to change the account that is paid.
+	 */
+	public function test_a_pey_api_key_posted_to_the_form_is_never_sent(): void {
 		self::connected();
 		$_POST = array(
 			'pey_api_key'        => self::PEY_API_KEY,
 			'pey_webhook_secret' => self::PEY_WEBHOOK_SECRET,
 		);
-		FakeWordPress::answer( 422, array( 'error' => array( 'code' => 'pey_key_rejected' ) ) );
+		FakeWordPress::answer( 204, '' );
 
-		ConnectionActions::pey_credentials();
+		ConnectionActions::pey_webhook_secret();
+
+		self::assertCount( 1, FakeWordPress::$requests );
+		self::assertStringNotContainsString( self::PEY_API_KEY, (string) wp_json_encode( FakeWordPress::$requests ) );
+		self::assert_no_pey_credential_is_kept();
+	}
+
+	public function test_a_pey_api_key_alone_sends_nothing(): void {
+		self::connected();
+		$_POST = array( 'pey_api_key' => self::PEY_API_KEY );
+
+		ConnectionActions::pey_webhook_secret();
+
+		self::assertSame( array(), FakeWordPress::$requests );
+		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
+		self::assert_no_pey_credential_is_kept();
+	}
+
+	public function test_replacing_the_webhook_secret_keeps_it_nowhere(): void {
+		self::connected();
+		$_POST = array( 'pey_webhook_secret' => self::PEY_WEBHOOK_SECRET );
+		FakeWordPress::answer( 400, array( 'error' => array( 'code' => 'invalid_request' ) ) );
+
+		ConnectionActions::pey_webhook_secret();
 
 		self::assert_no_pey_credential_is_kept();
 		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
@@ -333,21 +356,28 @@ final class ConnectionActionsTest extends TestCase {
 
 	public function test_replacing_with_nothing_entered_sends_nothing(): void {
 		self::connected();
-		$_POST = array(
-			'pey_api_key'        => ' ',
-			'pey_webhook_secret' => '',
-		);
+		$_POST = array( 'pey_webhook_secret' => ' ' );
 
-		ConnectionActions::pey_credentials();
+		ConnectionActions::pey_webhook_secret();
 
 		self::assertSame( array(), FakeWordPress::$requests );
 		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
 	}
 
-	public function test_a_store_that_is_not_connected_has_no_credentials_to_replace(): void {
-		$_POST = array( 'pey_api_key' => self::PEY_API_KEY );
+	public function test_a_value_that_cannot_be_a_secret_sends_nothing(): void {
+		self::connected();
+		$_POST = array( 'pey_webhook_secret' => "whsec_two\nlines" );
 
-		ConnectionActions::pey_credentials();
+		ConnectionActions::pey_webhook_secret();
+
+		self::assertSame( array(), FakeWordPress::$requests );
+		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
+	}
+
+	public function test_a_store_that_is_not_connected_has_no_secret_to_replace(): void {
+		$_POST = array( 'pey_webhook_secret' => self::PEY_WEBHOOK_SECRET );
+
+		ConnectionActions::pey_webhook_secret();
 
 		self::assertSame( array(), FakeWordPress::$requests );
 		self::assertSame( Flash::ERROR, ConnectionActions::said()['type'] ?? null );
@@ -358,8 +388,6 @@ final class ConnectionActionsTest extends TestCase {
 	 */
 	public static function replace_refusals(): array {
 		return array(
-			'a key Pey rejects'             => array( new BackendException( 'pey_key_rejected', 422 ), 'Nothing was changed' ),
-			'Pey is down'                   => array( new BackendException( 'pey_unavailable', 503 ), 'Nothing was changed' ),
 			'a secret of a wrong kind'      => array( new BackendException( 'invalid_request', 400 ), 'whsec_' ),
 			'a signature no longer taken'   => array( BackendException::not_authorized(), 'Connect it again' ),
 			'a store that is not active'    => array( new BackendException( 'forbidden', 403 ), 'Connect it again' ),
@@ -369,7 +397,7 @@ final class ConnectionActionsTest extends TestCase {
 	}
 
 	#[DataProvider( 'replace_refusals' )]
-	public function test_each_refusal_of_new_credentials_has_its_own_explanation( BackendException $error, string $expected ): void {
+	public function test_each_refusal_of_a_new_webhook_secret_has_its_own_explanation( BackendException $error, string $expected ): void {
 		self::assertStringContainsString( $expected, ConnectionActions::replace_refusal( $error ) );
 	}
 

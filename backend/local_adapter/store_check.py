@@ -91,12 +91,12 @@ def _behave(
     # body, so the function behind it has to refuse.
     signed_body = b'{"pey_webhook_secret":"' + new_secret().reveal().encode() + b'"}'
     sent_body = b'{"pey_webhook_secret":"' + new_secret().reveal().encode() + b'"}'
-    credentials_path = f"{path}/pey-credentials"
+    secret_path = f"{path}/pey-webhook-secret"
     swapped = http.put(
-        credentials_path,
+        secret_path,
         content=sent_body,
         headers=sign_request(
-            store_secret, store_id=store_id, method="PUT", path=credentials_path, body=signed_body
+            store_secret, store_id=store_id, method="PUT", path=secret_path, body=signed_body
         ),
     )
     passed &= _report("swapped-body-refused", swapped.status_code == HTTPStatus.UNAUTHORIZED)

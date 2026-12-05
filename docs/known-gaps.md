@@ -65,7 +65,7 @@ The first real payments will confirm some entries and correct others.
      first webhooks, and payments are still confirmed by polling (gap 4). Nothing is
      written on the store for it: the route is public, so anyone could raise that flag for
      any store. The administrator replaces the secret with
-     `PUT /v1/stores/{store_id}/pey-credentials` ([store-api.md](store-api.md)), the same
+     `PUT /v1/stores/{store_id}/pey-webhook-secret` ([store-api.md](store-api.md)), the same
      call used after rotating it in Pey.
    - Events that Pey sends between saving the URL and connecting meet a store that does
      not exist yet and are answered with a 404. Whether Pey redelivers them is gap 4.

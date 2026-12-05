@@ -65,15 +65,16 @@ final class Client {
 	}
 
 	/**
-	 * Replaces the Pey credentials the backend keeps for this store.
+	 * Replaces the Pey webhook secret the backend keeps for this store.
 	 *
-	 * They travel in this request and are kept nowhere on this side.
+	 * It travels in this request and is kept nowhere on this side. No signed request
+	 * changes the Pey API key: that takes connecting again with a new onboarding code.
 	 *
-	 * @param array<string, string> $fields `pey_api_key`, `pey_webhook_secret` or both.
+	 * @param string $pey_webhook_secret The secret Pey shows for the store's webhook URL.
 	 * @throws BackendException When the backend refuses or cannot be reached.
 	 */
-	public function replace_pey_credentials( #[\SensitiveParameter] array $fields ): void {
-		$this->signed( 'PUT', '/v1/stores/' . $this->store_id . '/pey-credentials', $fields, self::TIMEOUT_WRITE );
+	public function replace_pey_webhook_secret( #[\SensitiveParameter] string $pey_webhook_secret ): void {
+		$this->signed( 'PUT', '/v1/stores/' . $this->store_id . '/pey-webhook-secret', array( 'pey_webhook_secret' => $pey_webhook_secret ), self::TIMEOUT_WRITE );
 	}
 
 	/**
