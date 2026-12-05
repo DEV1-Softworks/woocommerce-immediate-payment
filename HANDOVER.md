@@ -60,8 +60,9 @@ name.
 
 ## State at handover
 
-Written on 2026-12-04, before the first release. **Update this section when the points
-marked "not yet" are done.**
+Written on 2026-12-05, for release 0.1.0 (the tag `v0.1.0` on `master`). That release was
+made with the two points marked "not yet" still open. **Update this section when they are
+done.**
 
 | What | State |
 | --- | --- |

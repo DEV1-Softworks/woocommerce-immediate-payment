@@ -150,7 +150,10 @@ make help    # everything else
 ```
 
 Branches: `master` is production and `develop` is integration. Work happens on
-`feature/<name>` branches merged into `develop` through pull requests.
+`feature/<name>` branches merged into `develop` through pull requests. A release is a
+`release/x.y.z` branch merged into `master`, tagged `vX.Y.Z` there and merged back into
+`develop`; the plugin's version is in its header, in `COBRO_INMEDIATO_VERSION` and in
+`Stable tag` of its `readme.txt`.
 
 ## License
 
