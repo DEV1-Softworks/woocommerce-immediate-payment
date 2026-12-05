@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Installs and configures the local store: WordPress, WooCommerce (es_MX, MXN), three sample
-# products and the Cobro Inmediato plugin. Runs inside the wpcli container (see compose.yml)
-# and is idempotent: running it again changes nothing and prints no credentials.
+# Installs and configures a store: WordPress, WooCommerce (es_MX, MXN), three sample
+# products and the Cobro Inmediato plugin. Runs inside the wpcli container of the local
+# store (see compose.yml) and of the demo store in AWS (infra/demo_store/compose.yml), and
+# is idempotent: running it again changes nothing and prints no credentials.
 set -euo pipefail
 
 : "${COBRO_SITE_URL:?COBRO_SITE_URL is required}"
@@ -136,14 +137,17 @@ fi
 cat <<SUMMARY
 
 ============================================================
- Cobro Inmediato: the local store is ready
+ Cobro Inmediato: ${COBRO_STORE_NAME:-the local store} is ready
 
    Store:    ${COBRO_SITE_URL}
    Admin:    ${COBRO_SITE_URL}/wp-admin
    Mailpit:  ${COBRO_MAILPIT_URL:-http://localhost:8025}
    User:     ${ADMIN_USER}
 SUMMARY
-if [ "$fresh_install" = true ] && [ "$password_source" = "generated" ]; then
+if [ -n "${COBRO_ADMIN_PASSWORD_SOURCE:-}" ]; then
+  # Whoever runs this script keeps the password somewhere else, and says where.
+  echo "   Password: ${COBRO_ADMIN_PASSWORD_SOURCE}"
+elif [ "$fresh_install" = true ] && [ "$password_source" = "generated" ]; then
   echo "   Password: ${admin_password}"
   echo
   echo " This password is shown only this once. Save it now."
