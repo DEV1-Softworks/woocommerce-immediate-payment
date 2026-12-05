@@ -210,14 +210,19 @@ services:
       # Not "local": Powertools drops from the console every stdlib logger whose name
       # contains the service name, and that would silence the adapter's own ("local_adapter").
       POWERTOOLS_SERVICE_NAME: cobro-inmediato
-      # "fake" answers Pey calls from an in-process fake, so no real money moves.
+      # "fake" answers Pey calls from an in-process fake, so no real money moves, and adds
+      # the paths where a payment is simulated. `make real-mode` and `make fake-mode` set it.
       PEY_MODE: ${COBRO_PEY_MODE:-fake}
+      # What the fake Pey was asked for and what was paid, kept across restarts of the
+      # backend, as Pey would keep it.
+      FAKE_PEY_STATE_FILE: /var/lib/fake-pey/state.json
       # The local store is on plain http. The backend refuses this setting in AWS.
       ALLOW_HTTP_STORE_URLS: "1"
     volumes:
       - ../backend/src:/app/src:ro
       - ../backend/local_adapter:/app/local_adapter:ro
       - ../backend/scripts:/app/scripts:ro
+      - fake-pey:/var/lib/fake-pey
     healthcheck:
       test:
         - CMD
@@ -236,3 +241,4 @@ volumes:
   wordpress:
   dynamodb:
   kms:
+  fake-pey:

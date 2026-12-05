@@ -31,7 +31,7 @@ setup-plugin: ## Install the plugin's Composer dependencies
 
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke
+.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke simulate-payment
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
 	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
@@ -57,6 +57,11 @@ connect-store: ## Connect the local store to the local backend, if it is not (fa
 
 smoke: ## Check that the running local store and backend are set up as expected
 	bash docker/smoke.sh
+
+simulate-payment: ## Pay a local order at the fake Pey: ORDER=123 [AMOUNT=1.00] [WEBHOOKS=2] [STORE=st_...]
+	@test -n "$(ORDER)" || { echo "Which order? make simulate-payment ORDER=<order number>" >&2; exit 2; }
+	$(COMPOSE) exec -T backend python -m local_adapter.simulate_payment --order "$(ORDER)" \
+		$(if $(AMOUNT),--amount "$(AMOUNT)") $(if $(WEBHOOKS),--webhooks "$(WEBHOOKS)") $(if $(STORE),--store "$(STORE)")
 
 # --- Lint and static analysis ------------------------------------------------
 

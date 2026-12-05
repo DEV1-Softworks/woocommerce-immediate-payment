@@ -28,8 +28,9 @@ if [ -z "$code" ]; then
   exit 1
 fi
 
-# The fake Pey takes any API key, and nothing signs with this webhook secret yet. Both are
-# made up here, go through stdin and are kept only by the backend, encrypted.
+# The fake Pey takes any API key, and the webhook secret signs the webhooks of simulated
+# payments (`make simulate-payment`). Both are made up here, go through stdin and are kept
+# only by the backend, encrypted.
 api_key="local-$(head -c 18 /dev/urandom | base64 | tr -d '+/=')"
 webhook_secret="whsec_$(head -c 24 /dev/urandom | base64)"
 # The backend reaches the store by its name on the Compose network, not by localhost.

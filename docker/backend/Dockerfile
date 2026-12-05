@@ -24,6 +24,9 @@ COPY backend/src ./src
 COPY backend/local_adapter ./local_adapter
 COPY backend/scripts ./scripts
 
+# Where the fake Pey keeps its state. A volume mounted here starts out owned like this.
+RUN install -d -o nobody -g nogroup /var/lib/fake-pey
+
 USER nobody
 EXPOSE 8787
 CMD ["python", "-m", "local_adapter"]
