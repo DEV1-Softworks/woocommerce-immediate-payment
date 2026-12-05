@@ -117,7 +117,7 @@ both read it, so what runs on a laptop has the shape of what runs in AWS.
 | --- | --- | --- | --- |
 | `status` | `GET /v1/health` | 10 s | Says the backend is reachable |
 | `authorizer` | API Gateway, before every signed route | 10 s | Verifies a store's signature and that the request is new |
-| `stores` | `/v1/stores/…` | 29 s | Connects a store, rotates its secrets, replaces its Pey credentials |
+| `stores` | `/v1/stores/…` | 29 s | Connects a store, rotates its secrets, replaces its Pey webhook secret |
 | `charges` | `/v1/charges…` | 29 s | Creates an order's charge and its instruments at Pey |
 | `pey_webhooks` | `POST /v1/pey/webhooks/{store_id}` | 10 s | Verifies a webhook, records it, queues the question |
 | `confirmer` | The `confirmations` queue | 90 s | Asks Pey and closes the charge |

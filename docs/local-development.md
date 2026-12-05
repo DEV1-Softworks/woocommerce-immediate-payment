@@ -97,7 +97,7 @@ need `make up` first, and they refuse to run unless the backend uses the fake Pe
 
 | File | What it proves |
 | --- | --- |
-| `tests/connection.spec.ts` | An administrator disconnects the store and connects it again through the wizard; the webhook URL is worked out in the page; a wrong code connects nothing; neither Pey credential is in the page or anywhere in WordPress's database. A visitor who is not signed in cannot reach any of it. The order's page shows the charge and "Check now" works. |
+| `tests/connection.spec.ts` | An administrator disconnects the store and connects it again through the wizard; the webhook URL is worked out in the page; a wrong code connects nothing; neither Pey credential is in the page or anywhere in WordPress's database. A connected store replaces its webhook secret, and its page has no field for a Pey API key outside the form that takes an onboarding code. A visitor who is not signed in cannot reach any of it. The order's page shows the charge and "Check now" works. |
 | `tests/payments.spec.ts` | A buyer goes through the checkout and pays with the QR and with a request to their phone. The same webhook delivered twice changes the order once (one note, one email, stock reduced once). A second payment of a QR is noted and changes nothing. Another amount puts the order on hold. A payment whose webhook is lost is still found. With `SLOW=1`: an unpaid charge expires, the order is cancelled and the buyer is sent back to the checkout. |
 
 What a run leaves behind: the orders it placed (their buyers are `e2e+...@example.com`), and

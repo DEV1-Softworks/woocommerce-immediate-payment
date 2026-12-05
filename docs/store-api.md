@@ -40,6 +40,12 @@ a code issued for it: `--store-id st_…` (locally `make onboarding-code STORE=s
 replaces its Pey credentials and both secrets and keeps its id, so the webhook URL saved in
 Pey stays valid. A newer code for the same store cancels the older one.
 
+**Connecting again is also the only way to change a store's Pey API key.** The key decides
+whose Pey account the store's buyers pay into. `store_secret` is kept in the store's
+WordPress, so it must not be enough to change that: no signed route takes a Pey API key
+(`test_a_signed_request_cannot_change_the_pey_api_key`), and a new key needs a code that
+only the operator can issue.
+
 ## Endpoints
 
 The endpoints for charges are in [charges.md](charges.md). All under `/v1`. Bodies are JSON objects of at most 8 KiB with exactly the fields listed:
@@ -76,7 +82,7 @@ backend's notifications to the store. Both are shown in this answer and never ag
 
 The backend cannot check the Pey webhook secret at connect time: Pey offers nothing to
 check it against. A mistyped one shows up as failed signatures on the first webhooks, and
-is replaced with `PUT …/pey-credentials`.
+is replaced with `PUT …/pey-webhook-secret`.
 
 ### `GET /stores/{store_id}` (signed)
 
@@ -89,14 +95,17 @@ Replaces `store_secret` and `notify_secret` and answers `200` with the new pair.
 pair stops working at once. If the answer is lost on the way, the store is locked out and
 has to connect again with a new code.
 
-### `PUT /stores/{store_id}/pey-credentials` (signed)
+### `PUT /stores/{store_id}/pey-webhook-secret` (signed)
 
-`pey_api_key`, `pey_webhook_secret` or both, after the merchant changed them in the Pey
-portal. A new key is checked with Pey first. `204`.
+`pey_webhook_secret`, after the merchant rotated it in the Pey portal. `204`. Pey is not
+asked anything. Any other field is a `400`, `pey_api_key` included: a key is never taken
+from a signed request, and is changed only by connecting again with a code issued for the
+store.
 
-Pey answers a key about its own transactions only. A charge that is open when the key is
-replaced cannot be confirmed with the new one and expires unpaid, so a key is best
-replaced while no order awaits payment ([operations-runbook.md](operations-runbook.md#rotating-secrets)).
+Pey answers a key about its own transactions only. A charge that is open when a store
+connects again with another key cannot be confirmed with the new one and expires unpaid,
+so a key is best changed while no order awaits payment
+([operations-runbook.md](operations-runbook.md#rotating-secrets)).
 
 ### Errors
 
