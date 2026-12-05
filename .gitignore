@@ -41,6 +41,8 @@ plugin/cobro-inmediato/vendor-prefixed/
 # --- Test artefacts ---
 playwright-report/
 test-results/
+# The session of the administrator a browser-test run creates for itself.
+e2e/.auth/
 
 # --- OS / editors ---
 .DS_Store

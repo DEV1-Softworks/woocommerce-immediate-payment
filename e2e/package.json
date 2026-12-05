@@ -1,0 +1,19 @@
+{
+  "name": "cobro-inmediato-e2e",
+  "version": "0.1.0",
+  "description": "Browser tests of the local store: a buyer pays with CoDi, a merchant connects the store.",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
