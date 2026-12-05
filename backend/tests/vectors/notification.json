@@ -1,0 +1,10 @@
+{
+  "description": "A notification signed as docs/notifications.md describes, with the body byte for byte as the notifier sends it. The secret is made up.",
+  "notify_secret": "whsec_bm90aWZpY2F0aW9uLXRlc3QtdmVjdG9yLWtleS0wMDAx",
+  "body": "{\"type\":\"charge.paid\",\"charge_id\":\"ch_2f1c9a7e5b3d4c6f8a0b1c2d3e4f5a6b\",\"order_id\":\"1001\",\"order_key_hash\":\"5a3f2c5b0a5e8f0f7a1d0c9b8e7f6a5d4c3b2a1908f7e6d5c4b3a29180f7e6d5\",\"status\":\"paid\",\"amount\":\"150.00\",\"occurred_at\":\"2026-12-04T18:03:12+00:00\",\"payment\":{\"transaction_id\":\"01JE8Q0V7N1M2K3J4H5G6F7D8S\",\"amount\":\"150.00\",\"paid_at\":\"2026-12-04T18:03:05+00:00\",\"tracking_key\":null}}",
+  "headers": {
+    "webhook-id": "ch_2f1c9a7e5b3d4c6f8a0b1c2d3e4f5a6b.paid",
+    "webhook-timestamp": "1796407392",
+    "webhook-signature": "v1,B3nD95rNki8783Oc6iDqrJE88jPeZCbvNR9JwpXnajQ="
+  }
+}

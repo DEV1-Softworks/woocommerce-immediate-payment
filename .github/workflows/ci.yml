@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+
+# Every job only needs to read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_VERSION: "0.13.12"
+
+# Third-party actions are pinned to a full commit SHA; the comment names the release.
+jobs:
+  backend:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: make setup-backend
+      - run: make lint-backend
+      - run: make test-backend
+
+  infra:
+    name: Infra (ruff, mypy, pytest, cdk synth, demo store rehearsal)
+    # arm64 runner: cdk synth bundles the Lambda packages in an arm64 container, which an
+    # x86 runner could only run under emulation. The demo store's instance is arm64 too.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: make setup-infra
+      - run: make lint-infra
+      - run: make test-infra
+      - run: make synth
+      - name: Provision the demo store in an Amazon Linux container
+        run: make rehearse-demo-store
+
+  plugin:
+    name: Plugin (PHP ${{ matrix.php }}; lint, PHPCS, PHPStan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The minimum supported version and the newest one.
+        php: ["8.2", "8.5"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      - run: make setup-plugin
+      - run: make lint-plugin
+      - run: make test-plugin
+
+  plugin-check:
+    name: Plugin (WordPress Plugin Check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make plugin-dist
+      - uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: ./build/cobro-inmediato
+          slug: cobro-inmediato
+          # Warnings fail the build too: the plugin must pass Plugin Check clean.
+          strict: true
+
+  local-store:
+    name: Local store and backend (make up, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-docker
+      - name: Start the store from scratch
+        run: make up
+      - run: make smoke
+      - name: Run the bootstrap again (must change nothing)
+        run: make up
+      - run: make smoke
+      - name: Container logs
+        if: failure()
+        run: docker compose -f docker/compose.yml logs --no-color --tail 200
+      - run: make down
+        if: always()
+
+  e2e:
+    name: Browser tests (Playwright, local store, fake Pey)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: make setup-e2e
+      - run: make lint-e2e
+      - name: Start the store from scratch
+        run: make up
+      # With the test that waits for a charge to expire: nothing else proves that path.
+      - run: make e2e SLOW=1
+      - name: Container logs
+        if: failure()
+        run: docker compose -f docker/compose.yml logs --no-color --tail 300
+      # Screenshots and traces of the failed tests. They hold nothing that outlives the
+      # job: the store, its administrator and every credential were made up in it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+      - run: make down
+        if: always()
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks scans the whole history, not just the checked-out tree.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned release, checksum verified)
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: make scan-secrets

@@ -1,0 +1,38 @@
+[project]
+name = "cobro-inmediato-infra"
+version = "0.1.0"
+description = "AWS CDK app that deploys Cobro Inmediato for WooCommerce (backend and demo store)."
+license = "GPL-2.0-or-later"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "aws-cdk-aws-lambda-python-alpha==2.278.0a0",
+  "aws-cdk-lib==2.278.0",
+  "constructs>=10.5.0,<11.0.0",
+]
+
+[dependency-groups]
+dev = [
+  "mypy>=1.19",
+  "pytest>=9.0",
+  "ruff>=0.15",
+]
+
+[tool.uv]
+# A CDK app is run in place by the CDK CLI; it is never built as a wheel.
+package = false
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+mypy_path = "."
+explicit_package_bases = true
+files = ["app.py", "next_steps.py", "rehearsal", "stacks", "tests"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+xfail_strict = true

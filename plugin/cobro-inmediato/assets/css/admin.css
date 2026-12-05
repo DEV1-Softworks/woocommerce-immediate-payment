@@ -1,0 +1,68 @@
+/* The connection page of Cobro Inmediato, in the WordPress admin. */
+
+.cobro-inmediato-admin .cobro-inmediato-lead {
+	max-width: 46rem;
+	font-size: 14px;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-steps {
+	max-width: 52rem;
+	margin: 1.5em 0 0 1.5em;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-steps > li {
+	margin-bottom: 1.5em;
+	padding-left: 0.25em;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-steps h3 {
+	margin: 0 0 0.25em;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-steps .form-table {
+	margin-top: 0;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-webhook {
+	margin: 0.75em 0;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-webhook-url {
+	display: inline-block;
+	padding: 6px 10px;
+	color: #646970;
+	overflow-wrap: anywhere;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-webhook.is-known .cobro-inmediato-webhook-url {
+	color: #1d2327;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	user-select: all;
+}
+
+.cobro-inmediato-admin #cobro-inmediato-webhook-url {
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-status {
+	font-weight: 600;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-status.is-ok {
+	color: #007017;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-status.is-problem {
+	color: #b32d2e;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-details {
+	margin: 0.5em 0 1em;
+}
+
+.cobro-inmediato-admin .cobro-inmediato-details > summary {
+	cursor: pointer;
+	color: #2271b1;
+}

@@ -1,0 +1,244 @@
+# Local development and demo store: WordPress + WooCommerce with the plugin bind-mounted,
+# next to a local copy of the backend (the Lambda handlers behind an HTTP adapter).
+# Start it with `make up` (not `docker compose up`): the Makefile also runs the bootstrap job.
+# Settings can be overridden in docker/.env; see docker/.env.example.
+name: cobro-inmediato
+
+x-wordpress-env: &wordpress-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_NAME: wordpress
+  WORDPRESS_DB_USER: wordpress
+  WORDPRESS_DB_PASSWORD: ${COBRO_DB_PASSWORD:-wordpress}
+  # Read by the dev mu-plugin to deliver all outgoing mail to Mailpit.
+  COBRO_SMTP_HOST: mailpit
+  COBRO_SMTP_PORT: "1025"
+  # Turns WP_DEBUG on; errors go to wp-content/debug.log, never to the page.
+  WORDPRESS_DEBUG: "1"
+  WORDPRESS_CONFIG_EXTRA: |
+    define( 'WP_ENVIRONMENT_TYPE', 'local' );
+    define( 'WP_MEMORY_LIMIT', '256M' );
+    define( 'WP_DEBUG_LOG', true );
+    define( 'WP_DEBUG_DISPLAY', false );
+    define( 'AUTOMATIC_UPDATER_DISABLED', true );
+    define( 'DISABLE_WP_CRON', true );
+
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${COBRO_DB_PASSWORD:-wordpress}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  wordpress:
+    image: wordpress:7.1-php8.3-apache
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Loopback only: the store is not reachable from the network.
+      - "127.0.0.1:${COBRO_HTTP_PORT:-8080}:80"
+    environment: *wordpress-env
+    volumes:
+      - wordpress:/var/www/html
+      - ../plugin/cobro-inmediato:/var/www/html/wp-content/plugins/cobro-inmediato
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./wordpress/php.ini:/usr/local/etc/php/conf.d/zz-cobro-inmediato.ini:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost/wp-includes/version.php"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  # One-shot job: installs WordPress and WooCommerce and creates the sample products.
+  # Idempotent. `make up` runs it; `make wp CMD="..."` reuses it for ad-hoc WP-CLI commands.
+  wpcli:
+    image: wordpress:cli-3.0-php8.3
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    # www-data in the Apache image, so files written here stay writable by WordPress.
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+      COBRO_SITE_URL: http://localhost:${COBRO_HTTP_PORT:-8080}
+      COBRO_MAILPIT_URL: http://localhost:${COBRO_MAILPIT_PORT:-8025}
+      COBRO_ADMIN_USER: ${COBRO_ADMIN_USER:-admin}
+      COBRO_ADMIN_PASSWORD: ${COBRO_ADMIN_PASSWORD:-}
+      COBRO_WOOCOMMERCE_VERSION: ${COBRO_WOOCOMMERCE_VERSION:-11.3.1}
+    volumes:
+      - wordpress:/var/www/html
+      - ../plugin/cobro-inmediato:/var/www/html/wp-content/plugins/cobro-inmediato
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./wordpress/bootstrap.sh:/usr/local/bin/cobro-bootstrap:ro
+    command: ["bash", "/usr/local/bin/cobro-bootstrap"]
+
+  # WordPress's scheduler. WP-Cron starts itself with a request to the site's own address,
+  # which a container cannot reach (localhost:8080 is the host's port), so it is turned off
+  # above and the due events are run from here once a minute, the way a production site runs
+  # them from cron. The plugin's check of unpaid orders depends on it.
+  cron:
+    image: wordpress:cli-3.0-php8.3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wordpress:/var/www/html
+      - ../plugin/cobro-inmediato:/var/www/html/wp-content/plugins/cobro-inmediato
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if wp core is-installed 2>/dev/null; then
+            wp cron event run --due-now --quiet || true
+          fi
+          sleep 60
+        done
+
+  # Catches every email the store sends. Web UI on http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.34
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${COBRO_MAILPIT_PORT:-8025}:8025"
+
+  # The backend's table. Runs as root because the image's own user cannot write to a volume.
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    restart: unless-stopped
+    user: root
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - dynamodb:/data
+    healthcheck:
+      # Any HTTP answer means the server is up; an unsigned request gets a 400.
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Stands in for AWS KMS: encrypts the credentials a store hands over when it connects.
+  # Its keys live in the volume. Lose the volume and every stored credential is unreadable,
+  # exactly as with a deleted KMS key, so `make reset` wipes it together with the table.
+  kms:
+    image: nsmithuk/local-kms:3.12.0
+    restart: unless-stopped
+    environment:
+      KMS_REGION: us-east-1
+    volumes:
+      - kms:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # Stands in for SQS: the queues between the functions (ElasticMQ). It keeps them in memory,
+  # and the backend creates them again whenever it finds them gone.
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    restart: unless-stopped
+    volumes:
+      - ./sqs/elasticmq.conf:/opt/elasticmq.conf:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9324"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+  # The same handlers that run in AWS Lambda, reached by WordPress at http://backend:8787.
+  # The ones no route leads to run here too: the queue consumers are fed from the local
+  # SQS, and the sweeper runs every minute.
+  # After editing backend code: docker compose -f docker/compose.yml restart backend
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+      kms:
+        condition: service_healthy
+      sqs:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${COBRO_BACKEND_PORT:-8787}:8787"
+    environment:
+      TABLE_NAME: cobro-inmediato-local
+      # The alias of the key that the backend creates in the local KMS when it starts.
+      CREDENTIALS_KEY_ID: alias/cobro-inmediato-local
+      # The local services accept any credentials; these keep boto3 away from real ones.
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      AWS_ENDPOINT_URL_KMS: http://kms:8080
+      AWS_ENDPOINT_URL_SQS: http://sqs:9324
+      # The queues the backend creates in the local SQS when it starts, and then consumes.
+      QUEUE_PREFIX: cobro-inmediato-local
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      # Not "local": Powertools drops from the console every stdlib logger whose name
+      # contains the service name, and that would silence the adapter's own ("local_adapter").
+      POWERTOOLS_SERVICE_NAME: cobro-inmediato
+      # "fake" answers Pey calls from an in-process fake, so no real money moves, and adds
+      # the paths where a payment is simulated. `make real-mode` and `make fake-mode` set it.
+      PEY_MODE: ${COBRO_PEY_MODE:-fake}
+      # What the fake Pey was asked for and what was paid, kept across restarts of the
+      # backend, as Pey would keep it.
+      FAKE_PEY_STATE_FILE: /var/lib/fake-pey/state.json
+      # The local store is on plain http. The backend refuses this setting in AWS.
+      ALLOW_HTTP_STORE_URLS: "1"
+    volumes:
+      - ../backend/src:/app/src:ro
+      - ../backend/local_adapter:/app/local_adapter:ro
+      - ../backend/scripts:/app/scripts:ro
+      - fake-pey:/var/lib/fake-pey
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://localhost:8787/v1/health", timeout=3)
+      # Probed often while starting, rarely afterwards, to keep the request log readable.
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+volumes:
+  db:
+  wordpress:
+  dynamodb:
+  kms:
+  fake-pey:

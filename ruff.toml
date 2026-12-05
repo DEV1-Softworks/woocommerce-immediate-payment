@@ -1,0 +1,45 @@
+# Shared Ruff configuration for backend/ and infra/ (Ruff walks up to this file).
+target-version = "py313"
+line-length = 100
+extend-exclude = ["cdk.out", "node_modules", "vendor", "vendor-prefixed", "build"]
+
+[lint]
+select = [
+  "E", "W", "F",  # pycodestyle, pyflakes
+  "I",            # import sorting
+  "N",            # naming
+  "UP",           # modern syntax
+  "B",            # bugbear
+  "C4",           # comprehensions
+  "SIM",          # simplifications
+  "S",            # security (bandit)
+  "DTZ",          # timezone-aware datetimes only
+  "T20",          # no print(): everything goes through the redacting logger
+  "PT",           # pytest style
+  "RET",          # return consistency
+  "PTH",          # pathlib over os.path
+  "PL",           # pylint
+  "TRY",          # exception handling
+  "RUF",          # ruff-specific
+]
+ignore = [
+  "TRY003",       # an f-string message at the raise site reads better than one class per message
+]
+
+[lint.per-file-ignores]
+# Tests assert freely and use literal sample values.
+"**/tests/**" = ["S101", "PLR2004", "S105", "S106"]
+# Operator CLIs print their result (e.g. the one-time onboarding code) to stdout.
+"backend/scripts/**" = ["T20"]
+# Run by `make deploy` to tell the operator what comes next.
+"infra/next_steps.py" = ["T20"]
+
+[lint.isort]
+known-first-party = ["cobro_inmediato", "local_adapter", "next_steps", "pey_client", "stacks", "tests"]
+
+[format]
+quote-style = "double"
+
+[lint.pylint]
+# CDK constructs take their settings as keyword arguments.
+max-args = 8

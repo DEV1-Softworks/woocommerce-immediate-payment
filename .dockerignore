@@ -1,0 +1,16 @@
+# Keeps the Docker build context small: the backend image needs only backend/ sources.
+.git
+**/.venv
+**/__pycache__
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache
+**/node_modules
+**/cdk.out
+**/vendor
+**/vendor-prefixed
+build
+docker
+docs
+plugin
+infra

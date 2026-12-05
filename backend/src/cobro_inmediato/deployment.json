@@ -1,0 +1,131 @@
+{
+  "table": {
+    "partition_key": "pk",
+    "sort_key": "sk",
+    "ttl_attribute": "ttl",
+    "indexes": [
+      {
+        "name": "gsi1",
+        "partition_key": "gsi1pk",
+        "sort_key": "gsi1sk"
+      }
+    ]
+  },
+  "functions": {
+    "status": {
+      "module": "cobro_inmediato.handlers.status"
+    },
+    "authorizer": {
+      "module": "cobro_inmediato.handlers.authorizer"
+    },
+    "stores": {
+      "module": "cobro_inmediato.handlers.stores"
+    },
+    "charges": {
+      "module": "cobro_inmediato.handlers.charges"
+    },
+    "pey_webhooks": {
+      "module": "cobro_inmediato.handlers.pey_webhooks"
+    },
+    "confirmer": {
+      "module": "cobro_inmediato.handlers.confirmer"
+    },
+    "sweeper": {
+      "module": "cobro_inmediato.handlers.sweeper"
+    },
+    "notifier": {
+      "module": "cobro_inmediato.handlers.notifier"
+    }
+  },
+  "authorizers": {
+    "store": {
+      "function": "authorizer",
+      "identity_headers": [
+        "cobro-store-id",
+        "cobro-content-sha256",
+        "webhook-id",
+        "webhook-timestamp",
+        "webhook-signature"
+      ]
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/v1/health",
+      "function": "status",
+      "auth": "none"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/stores/connect",
+      "function": "stores",
+      "auth": "none"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/stores/{store_id}",
+      "function": "stores",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/stores/{store_id}/rotate-secret",
+      "function": "stores",
+      "auth": "store"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/stores/{store_id}/pey-webhook-secret",
+      "function": "stores",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/charges",
+      "function": "charges",
+      "auth": "store"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/charges/{charge_id}",
+      "function": "charges",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/charges/{charge_id}/switch-method",
+      "function": "charges",
+      "auth": "store"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/pey/webhooks/{store_id}",
+      "function": "pey_webhooks",
+      "auth": "none"
+    }
+  ],
+  "queues": {
+    "confirmations": {
+      "consumer": "confirmer",
+      "batch_size": 5,
+      "max_receives": 8
+    },
+    "notifications": {
+      "consumer": "notifier",
+      "batch_size": 5,
+      "max_receives": 12
+    }
+  },
+  "schedules": {
+    "sweeper": {
+      "every_minutes": 1
+    }
+  },
+  "credential_purposes": [
+    "pey_api_key",
+    "pey_webhook_secret",
+    "store_secret",
+    "notify_secret"
+  ]
+}

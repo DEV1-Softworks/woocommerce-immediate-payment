@@ -1,0 +1,44 @@
+[project]
+name = "cobro-inmediato-backend"
+version = "0.1.0"
+description = "Python Lambdas behind Cobro Inmediato for WooCommerce: instant CoDi payments via the Pey API."
+license = "GPL-2.0-or-later"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "aws-lambda-powertools>=3",
+    "boto3>=1.40",
+    "httpx>=0.28",
+    "standardwebhooks>=1.4.1",
+]
+
+[dependency-groups]
+dev = [
+  "boto3-stubs[dynamodb,kms,sqs]>=1.44.18",
+  "jsonschema>=4.23",
+  "moto[dynamodb,kms,sqs]>=5",
+  "mypy>=1.19",
+  "pytest>=9.0",
+  "ruff>=0.15",
+  "types-jsonschema>=4.26.0.20261006",
+]
+
+[tool.uv]
+# Lambda code is bundled from src/ by CDK; it is never built or published as a wheel.
+package = false
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+mypy_path = "src:."
+explicit_package_bases = true
+files = ["src", "local_adapter", "scripts", "tests"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+# "." makes local_adapter importable; it lives outside src/ so it is never bundled.
+pythonpath = ["src", "."]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+xfail_strict = true

@@ -1,0 +1,19 @@
+parameters:
+	level: 8
+	phpVersion:
+		min: 80200
+		max: 80599
+	paths:
+		- .
+	excludePaths:
+		analyseAndScan:
+			- vendor
+			- vendor-prefixed (?)
+			# The unit tests replace WordPress with fakes that would clash with the stubs.
+			- tests
+			- node_modules (?)
+			- build (?)
+	scanFiles:
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
+		- vendor/php-stubs/woocommerce-stubs/woocommerce-packages-stubs.php
+		- vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
