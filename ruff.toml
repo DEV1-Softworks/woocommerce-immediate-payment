@@ -31,9 +31,11 @@ ignore = [
 "**/tests/**" = ["S101", "PLR2004", "S105", "S106"]
 # Operator CLIs print their result (e.g. the one-time onboarding code) to stdout.
 "backend/scripts/**" = ["T20"]
+# Run by `make deploy` to tell the operator what comes next.
+"infra/next_steps.py" = ["T20"]
 
 [lint.isort]
-known-first-party = ["cobro_inmediato", "local_adapter", "pey_client", "stacks", "tests"]
+known-first-party = ["cobro_inmediato", "local_adapter", "next_steps", "pey_client", "stacks", "tests"]
 
 [format]
 quote-style = "double"
