@@ -17,8 +17,8 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 
 ## Layout
 
-- `backend/`: Python 3.13 Lambdas (uv, ruff, mypy --strict, pytest).
-- `infra/`: CDK app in Python (backend, demo store). `docker/`: local store. `docs/`: documentation.
+- `backend/`: Python 3.13 Lambdas (uv, ruff, mypy --strict, pytest). `docker/`: local store.
+- `infra/`: CDK app in Python (backend, demo store). `docs/`, `HANDOVER.md`: documentation.
 - `plugin/cobro-inmediato/`: the WordPress plugin (PHP 8.2+, WooCommerce 9+). `e2e/`: Playwright.
 
 ## Commands

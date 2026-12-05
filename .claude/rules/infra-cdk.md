@@ -43,7 +43,7 @@ paths:
   HTTP, and feeds its consumer with partial batch failures on. Its visibility timeout is six
   times the consumer's. A function sends to a queue only through `_allow_sending`. A
   scheduled function is never retried by EventBridge or Lambda: the next tick is the retry.
-- Alarms: Lambda errors, DLQ depth > 0, Pey 5xx rate.
+- Alarms: Lambda errors and DLQ depth > 0. An alarm on Pey's 5xx rate is owed (`HANDOVER.md`).
 - When `cdk synth` reports unconfigured feature flags, set them explicitly in `cdk.json`.
 - Test security-relevant properties with `aws_cdk.assertions` (encryption, IAM scope, PITR,
   no public access), not just that the stack synthesizes.

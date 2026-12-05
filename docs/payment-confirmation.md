@@ -148,6 +148,8 @@ and their URLs are stack outputs (`ConfirmationsDeadLettersUrl`,
 ## Alarms, and what to do
 
 Both dead-letter queues alarm on the first message, to the stack's alarm topic.
+[operations-runbook.md](operations-runbook.md#dead-letter-queues) has the commands to look
+at a dead-letter queue, replay it and empty it.
 
 - **`ConfirmationsDeadLettersAlarm`.** A webhook's work was given up. The sweeper has
   normally settled the charge meanwhile: look the charge up before anything else. A message
@@ -156,8 +158,7 @@ Both dead-letter queues alarm on the first message, to the stack's alarm topic.
 - **`NotificationsDeadLettersAlarm`.** A store did not take a notification for almost two
   hours: it was down, it answered with an error, or its address stopped being public. The
   order is not lost, because the plugin also asks for its charges on its own schedule. Once
-  the store is back, the message can be moved to the queue again with the SQS console's
-  redrive.
+  the store is back, the message can be moved to the queue again (a redrive).
 - **`store left for the next run`** in the sweeper's log, every minute for the same store:
   its API key stopped working. Its charges cannot be confirmed until the administrator
   reconnects.
@@ -206,4 +207,5 @@ their dead-letter queues there, feeds the confirmer and the notifier from them, 
 the sweeper every minute. `make smoke` delivers a webhook signed with a throwaway store's
 Pey secret, twice, and a forged one, and checks that the first is accepted and worked off,
 the second is not queued again and the forged one is refused. A whole simulated payment,
-from checkout to a completed order, comes with the end-to-end tests.
+from checkout to a completed order, is `make simulate-payment` and the browser tests
+([local-development.md](local-development.md)).

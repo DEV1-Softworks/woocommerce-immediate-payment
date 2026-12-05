@@ -1,12 +1,19 @@
 # Known gaps in the Pey API documentation
 
 Points where https://docs.pey.mx (OpenAPI version `2026-10-20`) is silent or ambiguous, and
-the defensive assumption the integration makes for each. In code, every such assumption is
-marked `TODO(pey-docs)`.
+the defensive assumption the integration makes for each. For Pey, who can answer them, and
+for whoever maintains the integration until then.
 
-This list was compiled from a full read of the docs on 2026-12-03, before implementation.
-Each entry is revised when the feature that depends on it lands. An answer from Pey to any
-question below lets us replace the assumption with the documented behaviour.
+The list comes from a full read of the docs on 2026-12-03 and was revised as each feature
+was built. **No assumption here has been checked against the real Pey yet:** Pey has no
+test environment, and the automated tests run against a fake built from the same docs.
+The first real payments will confirm some entries and correct others.
+
+- Each entry says what is undocumented, then what the code does meanwhile.
+- In the code, an assumption is marked `TODO(pey-docs)` with the number of its entry.
+  [The table at the end](#where-each-assumption-is-in-the-code) lists every marker.
+- An answer from Pey to any question below lets the assumption be replaced by the
+  documented behaviour.
 
 ## Authentication and API keys
 
@@ -145,3 +152,23 @@ question below lets us replace the assumption with the documented behaviour.
     Locally, payments are simulated at the fake (`make simulate-payment`, `make e2e`), and
     `make real-mode` points the local backend at Pey for a payment made by hand
     ([local-development.md](local-development.md)).
+
+## Where each assumption is in the code
+
+Every `TODO(pey-docs)` marker, by the entry it belongs to. The entries not listed here
+(4, 5, 7, 9 to 12, 15 to 17) shaped the design as a whole and have no single line to
+point at; the pages they link to describe what was built for them.
+
+A test (`backend/tests/test_documentation.py`) fails when a marker in the code under
+`backend/`, `plugin/`, `infra/`, `docker/` or `e2e/` (tests aside) has no entry in this
+table, or the table names a file that has no such marker.
+
+| Entry | The question for Pey | Marked in |
+| --- | --- | --- |
+| 1 | What does the API answer to an invalid or revoked key? | `backend/src/pey_client/client.py`, `backend/src/pey_client/fake.py` |
+| 2 | What does an API key look like, and can a key be inspected? | `backend/src/cobro_inmediato/handlers/stores.py` |
+| 3 | What are the rate limits, and is `Retry-After` sent? | `backend/src/pey_client/client.py` |
+| 6 | What is the schema of each webhook event? | `backend/src/pey_client/fake.py` |
+| 8 | What does `payableId` hold for each `payableType`? | `backend/src/cobro_inmediato/confirmation.py`, `backend/src/pey_client/fake.py` |
+| 13 | What are the limit and the allowed characters of `concept`, for QR and for push? | `backend/src/pey_client/_validation.py` |
+| 14 | Is `webhook-timestamp` sent and signed, and with what tolerance? | `backend/src/cobro_inmediato/handlers/pey_webhooks.py` |
