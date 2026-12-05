@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Cobro Inmediato dev environment
- * Description: Local development only. Delivers every outgoing email to the Mailpit container.
+ * Description: For the local store and the demo store, never a real one. Delivers every outgoing email to the Mailpit container.
  *
  * @package CobroInmediato
  */

@@ -38,11 +38,11 @@ jobs:
       - run: make test-backend
 
   infra:
-    name: Infra (ruff, mypy, pytest, cdk synth)
+    name: Infra (ruff, mypy, pytest, cdk synth, demo store rehearsal)
     # arm64 runner: cdk synth bundles the Lambda packages in an arm64 container, which an
-    # x86 runner could only run under emulation.
+    # x86 runner could only run under emulation. The demo store's instance is arm64 too.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +57,8 @@ jobs:
       - run: make lint-infra
       - run: make test-infra
       - run: make synth
+      - name: Provision the demo store in an Amazon Linux container
+        run: make rehearse-demo-store
 
   plugin:
     name: Plugin (PHP ${{ matrix.php }}; lint, PHPCS, PHPStan)

@@ -24,4 +24,8 @@
   teardown deletes. Never use or change the store's own administrator.
 - A test that waits minutes is tagged `@slow` in its title and runs only with
   `make e2e SLOW=1`. CI runs those too.
-- Every shell script under `docker/` is listed in `lint-docker` (shellcheck).
+- Every shell script under `docker/`, `infra/demo_store/` and `infra/rehearsal/` is listed
+  in `lint-docker` (shellcheck).
+- `docker/wordpress/` (the bootstrap script, `php.ini`, the mu-plugin) is also what the demo
+  store in AWS installs itself with. A change there changes both stores: run
+  `make rehearse-demo-store` as well as `make up`.
