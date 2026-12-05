@@ -20,6 +20,9 @@ Everything after the payment is the real thing: the webhook goes through the sam
 is verified with the same secret and is confirmed against the (fake) Pey by the same
 confirmer as in AWS. Nothing here marks a charge paid.
 
+The request must say ``Content-Type: application/json``, which no web page open in the
+developer's browser can send to this port without asking first.
+
 ``GET /_fake-pey`` says that the fake is the one answering. The paths exist only in the
 local adapter and only in fake mode: none of this is in the Lambda package. Whoever can
 reach the adapter's port can use them, which is why Compose publishes it on loopback only.
@@ -110,6 +113,7 @@ class PaymentSimulator:
 
     def pay(self, request: HttpRequest) -> HttpResponse:
         try:
+            _require_json(request)
             return _json(HTTPStatus.OK, self._pay(_order(request.body)))
         except _Refused as refused:
             return _json(
@@ -211,6 +215,23 @@ class PaymentSimulator:
 
 
 # --- Helpers -----------------------------------------------------------------
+
+
+def _require_json(request: HttpRequest) -> None:
+    """Refuse what a web page could send to this port from a developer's browser.
+
+    A form or a plain ``fetch`` cannot say ``application/json`` without the browser asking
+    first, and nothing here answers that question.
+    """
+    content_type = next(
+        (value for name, value in request.headers if name.lower() == "content-type"), ""
+    )
+    if content_type.split(";", 1)[0].strip().lower() != "application/json":
+        raise _Refused(
+            HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+            "not_json",
+            "Send the request with Content-Type: application/json.",
+        )
 
 
 def _order(body: bytes) -> _Order:

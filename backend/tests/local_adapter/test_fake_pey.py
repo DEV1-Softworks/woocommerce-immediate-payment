@@ -254,6 +254,25 @@ def test_a_request_it_cannot_understand_pays_nothing(
     assert simulated.waiting(queues.CONFIRMATIONS) == []
 
 
+@pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", ""])
+def test_what_a_web_page_could_post_from_a_browser_pays_nothing(
+    simulated: Backend, store: ConnectedStore, pey: FakePeyApi, content_type: str
+) -> None:
+    simulated.charge(store)
+    pey.calls.clear()
+
+    answer = simulated.request(
+        "POST",
+        PAYMENTS_PATH,
+        body={"order_id": "1001"},
+        headers={"Content-Type": content_type},
+    )
+
+    assert (answer.status, answer.error_code) == (415, "not_json")
+    assert pey.calls == []
+    assert pay(simulated, webhooks=0).status == 200
+
+
 def test_a_store_without_a_webhook_secret_is_paid_and_told_why_no_webhook_went(
     simulated: Backend, store: ConnectedStore
 ) -> None:
