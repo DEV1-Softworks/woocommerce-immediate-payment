@@ -3,13 +3,19 @@
 - ``POST /v1/stores/connect`` (public): redeems an onboarding code. The body carries the
   code, the store's Pey API key and Pey webhook secret, and the store's URL. This is the
   only request that is not signed, because the store has no secret yet: the code is its
-  credential, and it works once. The answer carries the store's two secrets, once.
+  credential, and it works once. The answer carries the store's two secrets, once. It is
+  also the only way to change a store's Pey API key: with a code the operator issued for
+  that store.
 - ``GET /v1/stores/{store_id}`` (signed): the store's record. The plugin uses it to test
   its connection.
 - ``POST /v1/stores/{store_id}/rotate-secret`` (signed): replaces ``store_secret`` and
   ``notify_secret`` and returns the new ones.
-- ``PUT /v1/stores/{store_id}/pey-credentials`` (signed): replaces the Pey API key, the Pey
-  webhook secret, or both, after the merchant changed them in Pey's portal.
+- ``PUT /v1/stores/{store_id}/pey-webhook-secret`` (signed): replaces the Pey webhook
+  secret, after the merchant rotated it in Pey's portal.
+
+No signed route takes a Pey API key. The key decides whose account the store's buyers
+pay into, so ``store_secret``, which lives in the store's WordPress, must not be enough to
+change it.
 
 Nothing here logs a body or a header, and no error names a value from the request.
 """
@@ -149,35 +155,18 @@ def rotate_secret(store_id: str) -> Response[str]:
     )
 
 
-@app.put("/v1/stores/<store_id>/pey-credentials")
-def replace_pey_credentials(store_id: str) -> Response[str]:
+@app.put("/v1/stores/<store_id>/pey-webhook-secret")
+def replace_pey_webhook_secret(store_id: str) -> Response[str]:
     store, body = _signed_by(store_id)
-    fields = json_object(
-        body, max_bytes=MAX_BODY_BYTES, optional=("pey_api_key", "pey_webhook_secret")
-    )
-    api_key = _api_key(fields) if "pey_api_key" in fields else None
-    webhook_secret = _webhook_secret(fields) if "pey_webhook_secret" in fields else None
-    if api_key is None and webhook_secret is None:
-        raise ApiError(
-            HTTPStatus.BAD_REQUEST,
-            "invalid_request",
-            "Send 'pey_api_key', 'pey_webhook_secret' or both.",
-        )
+    # The exact field list is the point: a 'pey_api_key' here is refused, not ignored.
+    fields = json_object(body, max_bytes=MAX_BODY_BYTES, required=("pey_webhook_secret",))
+    webhook_secret = _webhook_secret(fields)
 
-    vault = credential_vault()
-    sealed = []
-    if api_key is not None:
-        _check_with_pey(api_key)
-        sealed.append(vault.seal(store.store_id, CredentialKind.PEY_API_KEY, api_key))
-    if webhook_secret is not None:
-        sealed.append(vault.seal(store.store_id, CredentialKind.PEY_WEBHOOK_SECRET, webhook_secret))
-    _replace(store, sealed)
-    logger.info(
-        "pey credentials replaced",
-        store_id=store.store_id,
-        api_key=api_key is not None,
-        webhook_secret=webhook_secret is not None,
+    sealed = credential_vault().seal(
+        store.store_id, CredentialKind.PEY_WEBHOOK_SECRET, webhook_secret
     )
+    _replace(store, [sealed])
+    logger.info("pey webhook secret replaced", store_id=store.store_id)
     return Response(status_code=HTTPStatus.NO_CONTENT.value, headers={"Cache-Control": "no-store"})
 
 

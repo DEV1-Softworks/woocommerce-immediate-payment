@@ -76,7 +76,7 @@
     },
     {
       "method": "PUT",
-      "path": "/v1/stores/{store_id}/pey-credentials",
+      "path": "/v1/stores/{store_id}/pey-webhook-secret",
       "function": "stores",
       "auth": "store"
     },

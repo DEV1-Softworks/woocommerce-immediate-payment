@@ -301,7 +301,7 @@ def test_a_store_reads_its_own_record(backend: Backend) -> None:
 def test_a_store_cannot_act_on_another_store(backend: Backend) -> None:
     store, other = backend.connected_store(), backend.connected_store()
 
-    for method, suffix in (("GET", ""), ("POST", "/rotate-secret"), ("PUT", "/pey-credentials")):
+    for method, suffix in (("GET", ""), ("POST", "/rotate-secret"), ("PUT", "/pey-webhook-secret")):
         answer = backend.request(
             method,
             f"/v1/stores/{other.store_id}{suffix}",
@@ -332,7 +332,7 @@ def test_unsigned_requests_never_reach_the_function(backend: Backend) -> None:
 def test_a_body_swapped_after_signing_is_refused_before_it_is_parsed(backend: Backend) -> None:
     """The authorizer never sees the body, so it lets this through; the function must not."""
     store = backend.connected_store()
-    path = f"/v1/stores/{store.store_id}/pey-credentials"
+    path = f"/v1/stores/{store.store_id}/pey-webhook-secret"
     signed_body = json.dumps({"pey_webhook_secret": PEY_WEBHOOK_SECRET}).encode()
     headers = sign_request(
         store.store_secret, store_id=store.store_id, method="PUT", path=path, body=signed_body
@@ -393,7 +393,7 @@ def test_rotation_takes_no_fields(backend: Backend) -> None:
     assert rotated.status == 403
 
 
-# --- Replacing the Pey credentials ------------------------------------------------------
+# --- Replacing the Pey webhook secret ---------------------------------------------------
 
 
 def test_the_pey_webhook_secret_is_replaced_without_calling_pey(backend: Backend) -> None:
@@ -402,7 +402,7 @@ def test_the_pey_webhook_secret_is_replaced_without_calling_pey(backend: Backend
 
     answer = backend.request(
         "PUT",
-        f"/v1/stores/{store.store_id}/pey-credentials",
+        f"/v1/stores/{store.store_id}/pey-webhook-secret",
         body={"pey_webhook_secret": OTHER_WEBHOOK_SECRET},
         signed_by=store,
     )
@@ -416,26 +416,59 @@ def test_the_pey_webhook_secret_is_replaced_without_calling_pey(backend: Backend
     assert default_fake_api().calls == []
 
 
-def test_a_new_pey_api_key_is_checked_with_pey_first(backend: Backend) -> None:
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"pey_api_key": "a-new-key"},
+        {"pey_api_key": "a-new-key", "pey_webhook_secret": OTHER_WEBHOOK_SECRET},
+    ],
+)
+def test_a_signed_request_cannot_change_the_pey_api_key(
+    backend: Backend, body: dict[str, Any]
+) -> None:
+    """``store_secret`` lives in WordPress: it must not decide whose account gets paid."""
     store = backend.connected_store()
-    path = f"/v1/stores/{store.store_id}/pey-credentials"
+    default_fake_api().reset()
 
-    rejected = backend.request(
-        "PUT",
-        path,
-        body={"pey_api_key": "invalid-new-key", "pey_webhook_secret": OTHER_WEBHOOK_SECRET},
-        signed_by=store,
+    answer = backend.request(
+        "PUT", f"/v1/stores/{store.store_id}/pey-webhook-secret", body=body, signed_by=store
     )
-    assert (rejected.status, rejected.error_code) == (422, "pey_key_rejected")
-    # Neither credential changed: it is both or none.
+
+    assert (answer.status, answer.error_code) == (400, "invalid_request")
     assert backend.vault.get(store.store_id, CredentialKind.PEY_API_KEY).reveal() == PEY_API_KEY
+    # Nothing else changed either, and the key that was sent went nowhere.
     assert (
         backend.vault.get(store.store_id, CredentialKind.PEY_WEBHOOK_SECRET).reveal()
         == PEY_WEBHOOK_SECRET
     )
+    assert default_fake_api().calls == []
 
-    accepted = backend.request("PUT", path, body={"pey_api_key": "a-new-key"}, signed_by=store)
-    assert accepted.status == 204
+
+@pytest.mark.parametrize("method", ["PUT", "POST", "PATCH"])
+def test_the_route_that_took_a_pey_api_key_is_gone(backend: Backend, method: str) -> None:
+    store = backend.connected_store()
+
+    answer = backend.request(
+        method,
+        f"/v1/stores/{store.store_id}/pey-credentials",
+        body={"pey_api_key": "a-new-key"},
+        signed_by=store,
+    )
+
+    assert answer.status == 404
+    assert backend.vault.get(store.store_id, CredentialKind.PEY_API_KEY).reveal() == PEY_API_KEY
+
+
+def test_the_pey_api_key_changes_with_a_code_the_operator_issued_for_the_store(
+    backend: Backend,
+) -> None:
+    store = backend.connected_store()
+    code = backend.directory.issue_onboarding_code(store_id=store.store_id).code
+
+    answer = backend.connect(code, pey_api_key="a-new-key")
+
+    assert answer.status == 201
+    assert answer.json["store_id"] == store.store_id
     assert backend.vault.get(store.store_id, CredentialKind.PEY_API_KEY).reveal() == "a-new-key"
 
 
@@ -444,19 +477,23 @@ def test_a_new_pey_api_key_is_checked_with_pey_first(backend: Backend) -> None:
     [
         {},
         {"pey_webhook_secret": "nope"},
-        {"pey_api_key": ""},
+        {"pey_webhook_secret": ""},
         {"store_secret": PEY_WEBHOOK_SECRET},
-        {"pey_api_key": "a-key", "site_url": "https://elsewhere.example"},
+        {"pey_webhook_secret": OTHER_WEBHOOK_SECRET, "site_url": "https://elsewhere.example"},
     ],
 )
 def test_a_malformed_replacement_is_refused(backend: Backend, body: dict[str, Any]) -> None:
     store = backend.connected_store()
 
     answer = backend.request(
-        "PUT", f"/v1/stores/{store.store_id}/pey-credentials", body=body, signed_by=store
+        "PUT", f"/v1/stores/{store.store_id}/pey-webhook-secret", body=body, signed_by=store
     )
 
     assert (answer.status, answer.error_code) == (400, "invalid_request")
+    assert (
+        backend.vault.get(store.store_id, CredentialKind.PEY_WEBHOOK_SECRET).reveal()
+        == PEY_WEBHOOK_SECRET
+    )
 
 
 def test_a_suspended_store_is_stopped_by_the_authorizer(backend: Backend) -> None:
@@ -491,8 +528,14 @@ def test_no_secret_of_a_store_reaches_the_logs(
     backend.connect(backend.directory.issue_onboarding_code().code, pey_api_key="invalid-KEY-000")
     backend.request(
         "PUT",
-        f"/v1/stores/{store.store_id}/pey-credentials",
+        f"/v1/stores/{store.store_id}/pey-webhook-secret",
         body={"pey_api_key": "another-KEY-111", "pey_webhook_secret": OTHER_WEBHOOK_SECRET},
+        signed_by=store,
+    )
+    backend.request(
+        "PUT",
+        f"/v1/stores/{store.store_id}/pey-webhook-secret",
+        body={"pey_webhook_secret": OTHER_WEBHOOK_SECRET},
         signed_by=store,
     )
     rotated = backend.request("POST", f"/v1/stores/{store.store_id}/rotate-secret", signed_by=store)
