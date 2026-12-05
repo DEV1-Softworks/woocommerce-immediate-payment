@@ -43,7 +43,11 @@ paths:
   HTTP, and feeds its consumer with partial batch failures on. Its visibility timeout is six
   times the consumer's. A function sends to a queue only through `_allow_sending`. A
   scheduled function is never retried by EventBridge or Lambda: the next tick is the retry.
-- Alarms: Lambda errors and DLQ depth > 0. An alarm on Pey's 5xx rate is owed (`HANDOVER.md`).
+- Alarms: Lambda errors, DLQ depth > 0, and Pey failing (`_add_pey_alarm`: the share of
+  the Pey client's attempts that got a 5xx or no answer). The metric names and the
+  `service` dimension are the ones in `backend/src/pey_client/metrics.py`; a test compares
+  them. A function publishes metrics only because `BackendFunction` sets
+  `POWERTOOLS_METRICS_NAMESPACE`. A new alarm goes into `docs/operations-runbook.md`.
 - When `cdk synth` reports unconfigured feature flags, set them explicitly in `cdk.json`.
 - Test security-relevant properties with `aws_cdk.assertions` (encryption, IAM scope, PITR,
   no public access), not just that the stack synthesizes.

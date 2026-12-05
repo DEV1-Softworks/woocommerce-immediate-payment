@@ -45,6 +45,11 @@ paths:
   Pey webhook secret. It must never write to a charge: closing one stays with
   `Confirmation`. Local-only paths go through `LocalApi.add_local_route`, outside `/v1`,
   and are registered only when `pey_mode()` is `fake`.
+- The client counts every attempt in `pey_client/metrics.py` (`PeyAttempts`,
+  `PeyFailures`: a 5xx or no answer), which the alarm on Pey reads. Keep it one series: no
+  store, operation or id as a dimension. Publishing must never raise: after a POST the
+  caller still has to record Pey's answer. Nothing is published where
+  `POWERTOOLS_METRICS_NAMESPACE` is unset (tests, the local stack).
 - The client logs to the stdlib logger `pey_client` (operation, status, Pey error type and
   request id only). Its errors never carry the key, a body or Pey's free-text message; keep
   it that way, and never attach an httpx exception or response to an error.
