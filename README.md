@@ -7,18 +7,58 @@ A buyer pays a WooCommerce order from their banking app by scanning a QR code, a
 push notification, or opening a payment link, and the order is marked paid when the payment
 is confirmed. Each store charges into its own Pey account.
 
-> **Status:** in development for the Pey WordPress Bounty (Hackatón México 2026). Features
-> land one pull request at a time: so far the backend can connect a store, authenticate its
-> requests, create charges at Pey, confirm their payments and notify the store, and the
-> plugin offers the payment method at checkout, creates the order's charge, shows the
-> payment page (QR, request to a phone, countdown), receives the backend's notifications,
-> checks unpaid orders on a schedule, and is connected from its own page in the WordPress
-> admin, in English or Mexican Spanish. On the local store a payment can be simulated end
-> to end, and browser tests cover the checkout, the payment page and the connection wizard.
-> `make deploy` puts the backend and a demo store in an AWS account. The handover
-> documentation and the first release come next.
+> **Status:** version 0.1.0, built for the Pey WordPress Bounty (Hackatón México 2026).
+> Everything runs and is tested against a fake Pey, locally and in CI. It has not yet been
+> deployed to AWS, and no real payment has gone through it: [HANDOVER.md](HANDOVER.md)
+> says exactly what was checked and what was not.
+
+## Quick start
+
+You need Docker and GNU Make. Nothing here touches the real Pey or real money.
+
+```sh
+make up     # a WooCommerce store at http://localhost:8080, connected to a local backend
+```
+
+The first run takes a few minutes and prints the store's administrator password once.
+Then:
+
+1. Open http://localhost:8080, put the $1 product in the cart and check out, choosing
+   "Paga con CoDi" as the payment method. The payment page shows a QR code and a countdown.
+2. Pay it, playing the buyer's bank. The order's number is on the page and in its address:
+
+   ```sh
+   make simulate-payment ORDER=<number>
+   ```
+
+3. The page moves on to "order received" within a few seconds, and the order is
+   "processing" in the store's admin (http://localhost:8080/wp-admin).
+
+On another order, `make simulate-payment ORDER=<number> WEBHOOKS=2` delivers Pey's
+webhook twice, and the order still changes once. `make down` stops everything;
+[Local store](#local-store) has the rest.
+
+## Documentation
+
+| If you want to | Read |
+| --- | --- |
+| Take the project over | [HANDOVER.md](HANDOVER.md): what it is, its state, first steps, third-party licenses |
+| Understand how it works | [docs/architecture.md](docs/architecture.md) |
+| Deploy it to AWS | [docs/deployment.md](docs/deployment.md) |
+| Run it | [docs/operations-runbook.md](docs/operations-runbook.md): stores, secrets, alarms, dead-letter queues |
+| Review its security | [docs/security.md](docs/security.md), [docs/credential-storage.md](docs/credential-storage.md) |
+| Know what was assumed about Pey's API | [docs/known-gaps.md](docs/known-gaps.md) |
+| Install or change the plugin | [docs/plugin.md](docs/plugin.md) |
+| Work on the code | [docs/local-development.md](docs/local-development.md), and [Development](#development) below |
+| Read the API between a store and the backend | [docs/store-api.md](docs/store-api.md), [docs/charges.md](docs/charges.md), [docs/notifications.md](docs/notifications.md), [docs/payment-confirmation.md](docs/payment-confirmation.md) |
 
 ## How it is built
+
+```text
+WooCommerce store ── signed requests ──► API Gateway ──► Lambda (Python) ──► Pey API
+ + the plugin    ◄── signed notifications ──────────────────┘    ▲
+                                    DynamoDB · KMS · SQS         └── Pey webhooks (signed)
+```
 
 - `plugin/cobro-inmediato/`: the WordPress plugin (PHP 8.2+, WooCommerce 9+). It never calls
   Pey and never stores a Pey API key.
@@ -27,16 +67,8 @@ is confirmed. Each store charges into its own Pey account.
 - `infra/`: the AWS CDK app (Python) that deploys everything: the backend, and a demo store
   on one EC2 instance behind CloudFront.
 - `docker/`: the local store used for development.
-- `docs/`: documentation: [the plugin](docs/plugin.md),
-  [connecting a store and signing its requests](docs/store-api.md),
-  [charges and what keeps an order from being charged twice](docs/charges.md),
-  [how a payment is confirmed](docs/payment-confirmation.md),
-  [what the store is told](docs/notifications.md),
-  [how store credentials are stored](docs/credential-storage.md),
-  [working with the local store](docs/local-development.md),
-  [deploying to AWS](docs/deployment.md) and the
-  [known gaps in the Pey API docs](docs/known-gaps.md).
 - `e2e/`: browser tests (Playwright) of the local store.
+- `docs/`: the pages listed above.
 
 ## Local store
 
