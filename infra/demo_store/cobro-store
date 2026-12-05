@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Docker Compose for the demo store, with the store's settings. Installed on the instance
+# as /usr/local/bin/cobro-store by provision.sh; run it as root from an SSM session:
+#
+#   sudo cobro-store ps
+#   sudo cobro-store logs --tail 100 wordpress
+#   sudo cobro-store wp plugin list          # WP-CLI in the store
+#   sudo cobro-store wp cobro-inmediato status
+set -euo pipefail
+
+SETTINGS=/opt/cobro-inmediato/env
+
+if [ ! -r "$SETTINGS" ]; then
+  echo "cobro-store: cannot read $SETTINGS. Run it with sudo, after the store was provisioned." >&2
+  exit 1
+fi
+release_dir="$(sed -n 's/^COBRO_RELEASE_DIR=//p' "$SETTINGS")"
+
+if [ "${1:-}" = "wp" ]; then
+  shift
+  set -- run --rm wpcli wp "$@"
+fi
+
+exec docker compose --env-file "$SETTINGS" -f "$release_dir/store/compose.yml" "$@"

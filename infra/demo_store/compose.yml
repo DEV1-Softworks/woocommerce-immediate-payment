@@ -1,0 +1,160 @@
+# The demo store on its EC2 instance: WordPress + WooCommerce with the plugin, as in
+# docker/compose.yml but for a public site. There is no backend here: the store talks to
+# the one deployed in AWS, through the plugin's connection page.
+#
+# Never started by hand: `provision.sh` starts it, and `cobro-store` (installed on the
+# instance) runs Docker Compose with the settings below, which come from
+# /opt/cobro-inmediato/env. Keep the image tags and the WooCommerce version in step with
+# docker/compose.yml (a test compares them).
+name: cobro-inmediato-demo
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-wordpress-env: &wordpress-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_NAME: wordpress
+  WORDPRESS_DB_USER: wordpress
+  WORDPRESS_DB_PASSWORD: ${COBRO_DB_PASSWORD:?}
+  # Read by the mu-plugin that delivers all outgoing mail to Mailpit: the instance sends
+  # no email to anyone.
+  COBRO_SMTP_HOST: mailpit
+  COBRO_SMTP_PORT: "1025"
+  # The address is fixed here, so a request with another Host header cannot change the
+  # links WordPress prints. CloudFront ends TLS and reaches this server over plain http;
+  # WordPress has to be told the visitor is on https, or it redirects for ever.
+  WORDPRESS_CONFIG_EXTRA: |
+    define( 'WP_ENVIRONMENT_TYPE', 'production' );
+    define( 'WP_HOME', '${COBRO_SITE_URL:?}' );
+    define( 'WP_SITEURL', '${COBRO_SITE_URL:?}' );
+    if ( str_starts_with( WP_HOME, 'https://' ) ) {
+      $$_SERVER['HTTPS'] = 'on';
+      define( 'FORCE_SSL_ADMIN', true );
+    }
+    define( 'WP_MEMORY_LIMIT', '256M' );
+    define( 'DISALLOW_FILE_EDIT', true );
+    define( 'DISABLE_WP_CRON', true );
+
+x-wordpress-volumes: &wordpress-volumes
+  - wordpress:/var/www/html
+  # Read-only: the web server cannot change the plugin's code or these settings.
+  - ${COBRO_RELEASE_DIR:?}/plugin:/var/www/html/wp-content/plugins/cobro-inmediato:ro
+  - ${COBRO_RELEASE_DIR:?}/wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+  - ${COBRO_RELEASE_DIR:?}/wordpress/php.ini:/usr/local/etc/php/conf.d/zz-cobro-inmediato.ini:ro
+
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${COBRO_DB_PASSWORD:?}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  wordpress:
+    image: wordpress:7.1-php8.3-apache
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Port 80 of the instance, which its security group opens to CloudFront only.
+      - "${COBRO_HTTP_PORT:-80}:80"
+    environment: *wordpress-env
+    volumes: *wordpress-volumes
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost/wp-includes/version.php"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  # One-shot job: installs WordPress and WooCommerce and creates the sample products, with
+  # the script the local store uses. Idempotent. `cobro-store wp ...` reuses it for WP-CLI.
+  wpcli:
+    image: wordpress:cli-3.0-php8.3
+    profiles: ["tools"]
+    logging: *logging
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    # www-data in the Apache image, so files written here stay writable by WordPress.
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+      COBRO_SITE_URL: ${COBRO_SITE_URL:?}
+      COBRO_STORE_NAME: the demo store
+      COBRO_MAILPIT_URL: "port 8025 of the instance, through SSM (docs/deployment.md)"
+      COBRO_ADMIN_USER: admin
+      # Only for the first run, when provision.sh reads it from Secrets Manager.
+      COBRO_ADMIN_PASSWORD: ${COBRO_ADMIN_PASSWORD:-}
+      COBRO_ADMIN_PASSWORD_SOURCE: "in Secrets Manager (the stack's AdminPasswordSecretArn output)"
+      COBRO_WOOCOMMERCE_VERSION: ${COBRO_WOOCOMMERCE_VERSION:-11.3.1}
+    volumes:
+      - wordpress:/var/www/html
+      - ${COBRO_RELEASE_DIR:?}/plugin:/var/www/html/wp-content/plugins/cobro-inmediato:ro
+      - ${COBRO_RELEASE_DIR:?}/wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ${COBRO_RELEASE_DIR:?}/wordpress/bootstrap.sh:/usr/local/bin/cobro-bootstrap:ro
+    command: ["bash", "/usr/local/bin/cobro-bootstrap"]
+
+  # WordPress's scheduler, run once a minute as on the local store. The plugin's check of
+  # unpaid orders depends on it.
+  cron:
+    image: wordpress:cli-3.0-php8.3
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    user: "33:33"
+    environment:
+      <<: *wordpress-env
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wordpress:/var/www/html
+      - ${COBRO_RELEASE_DIR:?}/plugin:/var/www/html/wp-content/plugins/cobro-inmediato:ro
+      - ${COBRO_RELEASE_DIR:?}/wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if wp core is-installed 2>/dev/null; then
+            wp cron event run --due-now --quiet || true
+          fi
+          sleep 60
+        done
+
+  # Catches every email the store sends and keeps the last 500 in memory. Reachable only
+  # from the instance itself: read it through an SSM port-forwarding session.
+  mailpit:
+    image: axllent/mailpit:v1.34
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "127.0.0.1:${COBRO_MAILPIT_PORT:-8025}:8025"
+
+volumes:
+  db:
+  wordpress:
