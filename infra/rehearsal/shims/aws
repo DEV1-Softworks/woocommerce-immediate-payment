@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stands in for the AWS CLI in the rehearsal: the two calls provisioning makes.
+set -euo pipefail
+
+case "${1:-} ${2:-}" in
+  "s3 cp")
+    # aws s3 cp [options] s3://<bucket>/<key> <file>: the archives are mounted.
+    source=""
+    for argument in "$@"; do
+      case "$argument" in
+        s3://*) source="/rehearsal/assets/${argument##*/}" ;;
+      esac
+    done
+    cp "$source" "${*: -1}"
+    ;;
+  "secretsmanager get-secret-value")
+    echo "rehearsal-admin-password-0123456789"
+    ;;
+  *)
+    echo "The rehearsal's aws does not know: aws $*" >&2
+    exit 64
+    ;;
+esac
