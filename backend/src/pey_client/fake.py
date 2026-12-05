@@ -7,7 +7,11 @@ wired to it: requests are built, sent and parsed by exactly the code that runs i
 production.
 
 Payments do not happen on their own. A test or a developer calls ``pay_qr``, ``pay_push``
-or ``pay_link`` to play the payer.
+or ``pay_link`` to play the payer, and gets back a ``FakePayment`` that knows the webhook
+Pey would send about it. Sending it is the caller's business: the fake signs nothing.
+
+Its state lives in memory, and also in a file when it is given one, so that the QRs of a
+local backend outlive a restart of it, as they would at Pey.
 
 Two API key prefixes select a behaviour, so failures can be exercised end to end:
 ``invalid…`` is rejected like a revoked key, and ``nocodi…`` is a key without CoDi enabled.
@@ -15,7 +19,11 @@ Two API key prefixes select a behaviour, so failures can be exercised end to end
 
 import base64
 import binascii
+import dataclasses
 import hashlib
+import json
+import logging
+import os
 import re
 import secrets
 import threading
@@ -27,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import cache
+from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
@@ -42,8 +51,15 @@ from pey_client.models import (
     TRANSACTION_PENDING,
 )
 
+logger = logging.getLogger("pey_client")
+
 INVALID_KEY_PREFIX = "invalid"
 NO_CODI_KEY_PREFIX = "nocodi"
+# Where the fake of this process keeps its state between restarts, if anywhere.
+STATE_FILE_VARIABLE = "FAKE_PEY_STATE_FILE"
+_STATE_VERSION = 1
+_STATE_TIMES = frozenset({"expires_at", "date_created", "date_paid"})
+_STATE_AMOUNTS = frozenset({"amount", "base", "fee"})
 
 PAGE_SIZE = 80
 _MIN_EXPIRATION = 360
@@ -75,6 +91,62 @@ class FakePayment:
     concept: str | None = None
     reference: str | None = None
     metadata: Mapping[str, str] = field(default_factory=dict)
+    payment_method: str = "CODI"
+    tracking_key: str | None = None
+    # A payment link's own reference, which its event repeats.
+    client_reference_id: str | None = None
+
+    def webhook_event(self) -> dict[str, object]:
+        """The event Pey would send about this payment, with amounts as ``Decimal``.
+
+        TODO(pey-docs): Pey publishes no schema for its events (known gap 6). The fields
+        are the ones its prose names; the payer is made up, like everything else here.
+        """
+        paid_at = _timestamp(self.date_paid)
+        payer: dict[str, object] = (
+            {**_FAKE_PAYER, "trackingKey": self.tracking_key}
+            if self.payment_method == "CODI"
+            else {}
+        )
+        if self.payable_type == PAYABLE_PAYMENT_LINK:
+            event: dict[str, object] = {
+                "type": "payment_link.status_updated",
+                "apiKeyId": self.api_key_id,
+                "paymentLinkId": self.payable_id,
+                "status": "PAID",
+                "remainingAmount": Decimal(0),
+                "transactions": [
+                    {
+                        "transactionId": self.transaction_id,
+                        "paymentMethod": self.payment_method,
+                        "datePaid": paid_at,
+                        "amount": self.amount,
+                        "metadata": {**payer, "externalMetadata": dict(self.metadata)},
+                    }
+                ],
+            }
+            if self.client_reference_id is not None:
+                event["clientReferenceId"] = self.client_reference_id
+            return event
+        event = {
+            "type": "codi.qr.payment_received",
+            "amount": self.amount,
+            "apiKeyId": self.api_key_id,
+            "codiQrId": self.payable_id,
+            "concept": self.concept,
+            "datePaid": paid_at,
+            "numRef": self.reference,
+            "transactionId": self.transaction_id,
+            "metadata": {**payer, "externalMetadata": dict(self.metadata)},
+        }
+        if self.payable_type == PAYABLE_CODI_PUSH:
+            event["type"] = "codi.pn.payment_received"
+            del event["codiQrId"]
+        return event
+
+    def webhook_body(self) -> bytes:
+        """``webhook_event`` as the bytes Pey would sign and send."""
+        return _json.dumps(self.webhook_event()).encode()
 
 
 @dataclass(slots=True)
@@ -134,9 +206,16 @@ def _utc_now() -> datetime:
 
 
 class FakePeyApi:
-    """The state and the behaviour of the pretend Pey. Safe to share between threads."""
+    """The state and the behaviour of the pretend Pey. Safe to share between threads.
 
-    def __init__(self, *, now: Callable[[], datetime] = _utc_now) -> None:
+    With a ``state_file``, what was created and what was paid is read from it at the start
+    and written to it after every change. The file holds no API key, only the made-up
+    account id that stands for one, and no phone number.
+    """
+
+    def __init__(
+        self, *, now: Callable[[], datetime] = _utc_now, state_file: Path | None = None
+    ) -> None:
         self._now = now
         self._lock = threading.RLock()
         self._qrs: dict[str, _Qr] = {}
@@ -145,6 +224,8 @@ class FakePeyApi:
         self._failures: deque[httpx.Response] = deque()
         # "METHOD /path" of every request received, for tests that count calls.
         self.calls: list[str] = []
+        self._state_file = state_file
+        self._load()
 
     # --- Playing the payer -----------------------------------------------------
 
@@ -178,6 +259,7 @@ class FakePeyApi:
                 metadata=dict(qr.metadata),
             )
             self._transactions[transaction.id] = transaction
+            self._save()
             return _payment(transaction)
 
     def pay_push(self, transaction_id: str) -> FakePayment:
@@ -194,6 +276,7 @@ class FakePeyApi:
             transaction.status = TRANSACTION_PAID
             transaction.date_paid = now
             transaction.tracking_key = _digits(10)
+            self._save()
             return _payment(transaction)
 
     def pay_link(
@@ -224,7 +307,8 @@ class FakePeyApi:
             self._transactions[transaction.id] = transaction
             link.status = "PAID"
             link.transaction_ids.append(transaction.id)
-            return _payment(transaction)
+            self._save()
+            return _payment(transaction, client_reference_id=link.client_reference_id)
 
     # --- Misbehaving on purpose ------------------------------------------------
 
@@ -243,6 +327,45 @@ class FakePeyApi:
             self._transactions.clear()
             self._failures.clear()
             self.calls.clear()
+            self._save()
+
+    # --- Outliving a restart ---------------------------------------------------
+
+    def _load(self) -> None:
+        """Take up the state a previous process left. A file that cannot be used is ignored."""
+        if self._state_file is None or not self._state_file.exists():
+            return
+        try:
+            state = json.loads(self._state_file.read_text(encoding="utf-8"))
+            if state["version"] != _STATE_VERSION:
+                raise ValueError("unknown version")  # noqa: TRY301 - handled just below
+            qrs = [_Qr(**_revived(fields)) for fields in state["qrs"]]
+            links = [_Link(**_revived(fields)) for fields in state["links"]]
+            transactions = [_Transaction(**_revived(fields)) for fields in state["transactions"]]
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+            logger.warning("The fake Pey could not read its state file and starts empty.")
+            return
+        self._qrs = {qr.id: qr for qr in qrs}
+        self._links = {link.id: link for link in links}
+        self._transactions = {transaction.id: transaction for transaction in transactions}
+
+    def _save(self) -> None:
+        """Write the state next to the old one and swap them, so a reader never sees half."""
+        if self._state_file is None:
+            return
+        state = {
+            "version": _STATE_VERSION,
+            "qrs": [_plain(qr) for qr in self._qrs.values()],
+            "links": [_plain(link) for link in self._links.values()],
+            "transactions": [_plain(transaction) for transaction in self._transactions.values()],
+        }
+        scratch = self._state_file.with_name(self._state_file.name + ".tmp")
+        try:
+            scratch.write_text(json.dumps(state), encoding="utf-8")
+            scratch.replace(self._state_file)
+        except OSError:
+            # Still right for as long as this process lives, which is all it was before.
+            logger.warning("The fake Pey could not write its state file.")
 
     # --- HTTP ------------------------------------------------------------------
 
@@ -327,6 +450,7 @@ class FakePeyApi:
             metadata=metadata,
         )
         self._qrs[qr.id] = qr
+        self._save()
         # Shaped like a CoDi payload, and marked so that nobody mistakes it for a real one.
         qr_string = _json.dumps({"TYP": 20, "v": "01", "ic": 0, "IDC": qr.id, "fake": True})
         return {"id": qr.id, "qrString": qr_string}
@@ -366,6 +490,7 @@ class FakePeyApi:
             metadata=metadata,
         )
         self._transactions[transaction.id] = transaction
+        self._save()
         return {"transactionId": transaction.id, "codiId": _digits(20)}
 
     def _create_link(self, account: str, body: Mapping[str, Any]) -> object:
@@ -408,6 +533,7 @@ class FakePeyApi:
             date_created=now,
         )
         self._links[link.id] = link
+        self._save()
         return {"id": link.id, "url": f"https://app.pey.mx/payment-link/{link.id}"}
 
     def _get_link(self, account: str, link_id: str) -> object:
@@ -489,9 +615,11 @@ def default_fake_api() -> FakePeyApi:
     """The fake shared by every ``FakePeyClient`` of this process.
 
     Charges created through one client have to be visible to the next one, the way they
-    would be at Pey. The state lives in memory and is gone when the process ends.
+    would be at Pey. The state is gone when the process ends, unless ``FAKE_PEY_STATE_FILE``
+    names a file to keep it in.
     """
-    return FakePeyApi()
+    state_file = os.environ.get(STATE_FILE_VARIABLE, "").strip()
+    return FakePeyApi(state_file=Path(state_file) if state_file else None)
 
 
 # --- Helpers -------------------------------------------------------------------
@@ -601,7 +729,33 @@ def _transaction_json(transaction: _Transaction, *, with_payable: bool) -> dict[
     return payload
 
 
-def _payment(transaction: _Transaction) -> FakePayment:
+def _plain(record: _Qr | _Link | _Transaction) -> dict[str, object]:
+    """A record as JSON can hold it: times as ISO 8601 text, amounts as decimal text."""
+    plain: dict[str, object] = {}
+    for name, value in dataclasses.asdict(record).items():
+        if isinstance(value, datetime):
+            plain[name] = value.isoformat()
+        elif isinstance(value, Decimal):
+            plain[name] = str(value)
+        else:
+            plain[name] = value
+    return plain
+
+
+def _revived(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The opposite of ``_plain``. The field names say which text was a time or an amount."""
+    revived: dict[str, Any] = {}
+    for name, value in fields.items():
+        if value is not None and name in _STATE_TIMES:
+            revived[name] = datetime.fromisoformat(value)
+        elif name in _STATE_AMOUNTS:
+            revived[name] = Decimal(value)
+        else:
+            revived[name] = value
+    return revived
+
+
+def _payment(transaction: _Transaction, *, client_reference_id: str | None = None) -> FakePayment:
     return FakePayment(
         transaction_id=transaction.id,
         api_key_id=transaction.account,
@@ -612,6 +766,9 @@ def _payment(transaction: _Transaction) -> FakePayment:
         concept=transaction.description,
         reference=transaction.reference,
         metadata=dict(transaction.metadata),
+        payment_method=transaction.payment_method,
+        tracking_key=transaction.tracking_key,
+        client_reference_id=client_reference_id,
     )
 
 

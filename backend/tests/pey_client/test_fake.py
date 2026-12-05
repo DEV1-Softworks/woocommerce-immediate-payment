@@ -1,8 +1,10 @@
 """The fake Pey behaves like the documented one, including the parts that hurt."""
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -20,7 +22,7 @@ from pey_client import (
     PeyRequestError,
     PeyServerError,
 )
-from pey_client.fake import PAGE_SIZE, default_fake_api
+from pey_client.fake import PAGE_SIZE, STATE_FILE_VARIABLE, default_fake_api
 
 START = datetime(2026, 12, 3, 18, 0, tzinfo=UTC)
 
@@ -351,3 +353,213 @@ def test_clients_built_without_an_api_share_the_process_wide_fake() -> None:
             assert second.get_transaction(payment.transaction_id).is_paid
     finally:
         shared.reset()
+
+
+# --- The webhook Pey would send ------------------------------------------------
+
+
+def test_a_qr_payment_knows_the_webhook_pey_would_send(
+    api: FakePeyApi, client: FakePeyClient
+) -> None:
+    qr = client.create_qr(
+        amount=Decimal("150.50"),
+        concept="Pedido 1001",
+        expiration_seconds=600,
+        reference="1001",
+        metadata={"charge_id": "ch_1"},
+    )
+    payment = api.pay_qr(qr.id)
+
+    event = payment.webhook_event()
+
+    assert event == {
+        "type": "codi.qr.payment_received",
+        "amount": Decimal("150.50"),
+        "apiKeyId": payment.api_key_id,
+        "codiQrId": qr.id,
+        "concept": "Pedido 1001",
+        "datePaid": int(START.timestamp()),
+        "numRef": "1001",
+        "transactionId": payment.transaction_id,
+        "metadata": {
+            "clabe": "000000000000000000",
+            "bankCode": 40012,
+            "accountType": 40,
+            "trackingKey": payment.tracking_key,
+            "externalMetadata": {"charge_id": "ch_1"},
+        },
+    }
+    # What is sent is that event, with the amount as the JSON number Pey writes.
+    body = payment.webhook_body()
+    assert json.loads(body, parse_float=Decimal) == event
+    assert b'"amount":150.50,' in body
+
+
+def test_a_push_payment_has_its_own_event_without_a_qr(
+    api: FakePeyApi, client: FakePeyClient
+) -> None:
+    push = client.create_push(
+        amount=Decimal("80.00"),
+        phone_number="5512345678",
+        concept="Pedido 1002",
+        expiration_seconds=360,
+    )
+
+    event = api.pay_push(push.transaction_id).webhook_event()
+
+    assert event["type"] == "codi.pn.payment_received"
+    assert event["transactionId"] == push.transaction_id
+    assert "codiQrId" not in event
+    # The payer's phone is nowhere in what the fake says about the payment.
+    assert "5512345678" not in repr(event)
+
+
+def test_a_link_payment_is_announced_as_the_link_being_paid(
+    api: FakePeyApi, client: FakePeyClient
+) -> None:
+    link = client.create_payment_link(
+        amount=Decimal("300.00"),
+        success_url="https://tienda.example/gracias",
+        back_url="https://tienda.example/carrito",
+        client_reference_id="ch_3",
+    )
+    payment = api.pay_link(link.id, payment_method="CARD", fee=Decimal("10.80"))
+
+    event = payment.webhook_event()
+
+    assert event["type"] == "payment_link.status_updated"
+    assert (event["paymentLinkId"], event["status"]) == (link.id, "PAID")
+    assert (event["clientReferenceId"], event["remainingAmount"]) == ("ch_3", Decimal(0))
+    assert event["transactions"] == [
+        {
+            "transactionId": payment.transaction_id,
+            "paymentMethod": "CARD",
+            "datePaid": int(START.timestamp()),
+            "amount": Decimal("310.80"),
+            # A card has no CLABE behind it.
+            "metadata": {"externalMetadata": {}},
+        }
+    ]
+
+
+# --- Outliving a restart -------------------------------------------------------
+
+
+def test_what_was_created_and_paid_outlives_the_process(clock: Clock, tmp_path: Path) -> None:
+    state_file = tmp_path / "fake-pey.json"
+    first = FakePeyApi(now=clock, state_file=state_file)
+    with FakePeyClient("store-a-key", api=first, sleep=lambda _: None) as client:
+        qr_id = create_qr(client)
+        push = client.create_push(
+            amount=Decimal("80.00"),
+            phone_number="5512345678",
+            concept="Pedido 1002",
+            expiration_seconds=360,
+        )
+        link = client.create_payment_link(
+            amount=Decimal("300.00"),
+            success_url="https://tienda.example/gracias",
+            back_url="https://tienda.example/carrito",
+            client_reference_id="ch_3",
+        )
+        paid = first.pay_qr(qr_id)
+        first.pay_link(link.id)
+
+    second = FakePeyApi(now=clock, state_file=state_file)
+
+    with FakePeyClient("store-a-key", api=second, sleep=lambda _: None) as client:
+        before = client.get_transaction(paid.transaction_id)
+        assert (before.is_paid, before.base_amount) == (True, Decimal("150.50"))
+        assert client.get_payment_link(link.id).status == "PAID"
+        # A QR and a push from before the restart can still be paid after it.
+        again = second.pay_qr(qr_id)
+        assert client.get_transaction(again.transaction_id).payable_id == qr_id
+        assert not client.get_transaction(push.transaction_id).is_paid
+        second.pay_push(push.transaction_id)
+        assert client.get_transaction(push.transaction_id).is_paid
+    with pytest.raises(FakePaymentError, match="already paid"):
+        second.pay_link(link.id)
+    # Expiry is kept too, to the second.
+    clock.advance(600)
+    with pytest.raises(FakePaymentError, match="expired"):
+        second.pay_qr(qr_id)
+
+
+def test_the_state_file_holds_no_key_and_no_phone(clock: Clock, tmp_path: Path) -> None:
+    state_file = tmp_path / "fake-pey.json"
+    api = FakePeyApi(now=clock, state_file=state_file)
+    with FakePeyClient("store-a-key", api=api, sleep=lambda _: None) as client:
+        client.create_push(
+            amount=Decimal("80.00"),
+            phone_number="5512345678",
+            concept="Pedido 1002",
+            expiration_seconds=360,
+        )
+
+    kept = state_file.read_text(encoding="utf-8")
+
+    assert "store-a-key" not in kept
+    assert "5512345678" not in kept
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_reset_empties_the_state_file_too(clock: Clock, tmp_path: Path) -> None:
+    state_file = tmp_path / "fake-pey.json"
+    api = FakePeyApi(now=clock, state_file=state_file)
+    with FakePeyClient("store-a-key", api=api, sleep=lambda _: None) as client:
+        qr_id = create_qr(client)
+
+    api.reset()
+
+    with pytest.raises(FakePaymentError, match="no such QR"):
+        FakePeyApi(now=clock, state_file=state_file).pay_qr(qr_id)
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["not json", "[]", '{"version": 99, "qrs": [], "links": [], "transactions": []}',
+     '{"version": 1, "qrs": [{"id": "A"}], "links": [], "transactions": []}',
+     '{"version": 1, "qrs": [], "links": [], "transactions": [{"base": "abc"}]}'],
+)  # fmt: skip
+def test_a_state_file_that_cannot_be_used_is_ignored_and_then_replaced(
+    clock: Clock, tmp_path: Path, caplog: pytest.LogCaptureFixture, content: str
+) -> None:
+    state_file = tmp_path / "fake-pey.json"
+    state_file.write_text(content, encoding="utf-8")
+
+    api = FakePeyApi(now=clock, state_file=state_file)
+
+    assert "could not read its state file" in caplog.text
+    with FakePeyClient("store-a-key", api=api, sleep=lambda _: None) as client:
+        qr_id = create_qr(client)
+    assert FakePeyApi(now=clock, state_file=state_file).pay_qr(qr_id).payable_id == qr_id
+
+
+def test_a_state_file_that_cannot_be_written_does_not_stop_the_fake(
+    clock: Clock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    api = FakePeyApi(now=clock, state_file=tmp_path / "no-such-folder" / "fake-pey.json")
+
+    with FakePeyClient("store-a-key", api=api, sleep=lambda _: None) as client:
+        qr_id = create_qr(client)
+
+    assert api.pay_qr(qr_id).payable_id == qr_id
+    assert "could not write its state file" in caplog.text
+
+
+def test_the_process_wide_fake_keeps_its_state_where_the_environment_says(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    state_file = tmp_path / "fake-pey.json"
+    monkeypatch.setenv(STATE_FILE_VARIABLE, str(state_file))
+    default_fake_api.cache_clear()
+    try:
+        with FakePeyClient("store-a-key") as client:
+            qr = client.create_qr(
+                amount=Decimal("1.00"), concept="Pedido 1", expiration_seconds=600
+            )
+        default_fake_api.cache_clear()
+
+        assert default_fake_api().pay_qr(qr.id).amount == Decimal("1.00")
+    finally:
+        default_fake_api.cache_clear()
