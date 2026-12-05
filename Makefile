@@ -1,5 +1,6 @@
 # Cobro Inmediato for WooCommerce: one entry point for every dev task.
 # Needs GNU Make, Docker, uv, Node.js 22+, PHP 8.2+ and Composer (gitleaks for scan-secrets).
+# The AWS targets use the credentials and the region of your shell (AWS_PROFILE, AWS_REGION).
 # Run `make help` for the list of targets.
 
 SHELL := bash
@@ -86,9 +87,14 @@ lint-infra: ## Ruff and mypy --strict on the CDK app
 lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the plugin
 	cd $(PLUGIN_DIR) && composer validate --strict && composer lint && composer phpcs && composer phpstan
 
-lint-docker: ## Validate the Compose file and shellcheck the dev environment scripts
+lint-docker: ## Validate the Compose files and shellcheck the scripts of the local and the demo store
 	$(COMPOSE) config --quiet
-	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh
+	COBRO_DB_PASSWORD=x COBRO_SITE_URL=https://store.example COBRO_RELEASE_DIR=/release docker compose -f infra/demo_store/compose.yml config --quiet
+	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" -v "$(CURDIR)/infra/demo_store:/demo:ro" \
+		-v "$(CURDIR)/infra/rehearsal:/rehearsal:ro" koalaman/shellcheck:v0.11.0 \
+		/mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh \
+		/demo/provision.sh /demo/cobro-store /rehearsal/inside.sh \
+		/rehearsal/shims/aws /rehearsal/shims/systemctl /rehearsal/shims/swapon /rehearsal/shims/mkswap
 
 lint-e2e: ## Type-check the browser tests
 	cd e2e && npx tsc --noEmit
@@ -100,7 +106,7 @@ fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 
 # --- Tests -------------------------------------------------------------------
 
-.PHONY: test test-backend test-infra test-plugin e2e pey-spec-diff
+.PHONY: test test-backend test-infra test-plugin e2e rehearse-demo-store pey-spec-diff
 test: test-backend test-infra test-plugin ## Run every unit test suite
 
 test-backend: ## Backend unit tests
@@ -115,11 +121,36 @@ test-plugin: ## Plugin unit tests (PHPUnit, no WordPress needed)
 e2e: ## Browser tests (Playwright) against the running local store; SLOW=1 adds the expiry test
 	cd e2e && $(if $(SLOW),E2E_SLOW=1) npx playwright test
 
+REHEARSAL_DIR := $(BUILD_DIR)/demo-store-rehearsal
+
+rehearse-demo-store: ## Run the demo store's provisioning in an Amazon Linux container (Docker in Docker, no AWS)
+	rm -rf $(REHEARSAL_DIR)
+	cd infra && uv run python rehearsal/render.py ../$(REHEARSAL_DIR)
+	docker run --rm --privileged -v "$(CURDIR)/$(REHEARSAL_DIR):/rehearsal:ro" -v /var/lib/docker \
+		amazonlinux:2023 bash /rehearsal/inside.sh
+
 PEY_SPEC_URL      := https://docs.pey.mx/openapi.json
 PEY_SPEC_SNAPSHOT := backend/tests/contract/pey-openapi.json
 
 pey-spec-diff: ## Compare Pey's published OpenAPI document with the snapshot the contract tests use
 	@curl -fsSL --max-time 60 $(PEY_SPEC_URL) | diff -u $(PEY_SPEC_SNAPSHOT) - && echo "The snapshot matches $(PEY_SPEC_URL)."
+
+# --- AWS ---------------------------------------------------------------------
+
+# CDK_ARGS goes to the CDK as it is: CDK_ARGS="-c demoStore=false", CDK_ARGS="--profile pey".
+# STACKS names the stacks to deploy or delete; all of them by default.
+DEPLOY_OUTPUTS := cdk.out/outputs.json
+
+.PHONY: cdk-bootstrap deploy destroy
+cdk-bootstrap: ## Prepare an AWS account and region for the CDK (once for each)
+	cd infra && npx cdk bootstrap $(CDK_ARGS)
+
+deploy: ## Deploy the backend and the demo store to AWS, then print what to do next (STACKS=, CDK_ARGS=)
+	cd infra && npx cdk deploy $(or $(STACKS),--all) --outputs-file $(DEPLOY_OUTPUTS) $(CDK_ARGS)
+	cd infra && uv run python next_steps.py $(DEPLOY_OUTPUTS)
+
+destroy: ## Delete the stacks from AWS; the backend's table and key stay (docs/deployment.md)
+	cd infra && npx cdk destroy $(or $(STACKS),--all) $(CDK_ARGS)
 
 # --- Security ----------------------------------------------------------------
 
@@ -144,7 +175,7 @@ i18n: ## Update the plugin's translation template and .po files from the code, a
 
 .PHONY: synth plugin-dist clean
 synth: ## Synthesize the CloudFormation templates for every stack (bundles Lambdas in Docker)
-	cd infra && npx cdk synth --quiet
+	cd infra && npx cdk synth --quiet $(CDK_ARGS)
 
 plugin-dist: ## Build the installable plugin into build/cobro-inmediato
 	rm -rf $(BUILD_DIR)/$(PLUGIN_SLUG)

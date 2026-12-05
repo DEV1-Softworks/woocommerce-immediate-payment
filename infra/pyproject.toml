@@ -28,7 +28,7 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 mypy_path = "."
 explicit_package_bases = true
-files = ["app.py", "stacks", "tests"]
+files = ["app.py", "next_steps.py", "rehearsal", "stacks", "tests"]
 
 [tool.pytest.ini_options]
 minversion = "9.0"
