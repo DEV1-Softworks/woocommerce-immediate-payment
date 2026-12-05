@@ -31,7 +31,7 @@ setup-plugin: ## Install the plugin's Composer dependencies
 
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke simulate-payment
+.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke simulate-payment real-mode fake-mode
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
 	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
@@ -63,6 +63,12 @@ simulate-payment: ## Pay a local order at the fake Pey: ORDER=123 [AMOUNT=1.00] 
 	$(COMPOSE) exec -T backend python -m local_adapter.simulate_payment --order "$(ORDER)" \
 		$(if $(AMOUNT),--amount "$(AMOUNT)") $(if $(WEBHOOKS),--webhooks "$(WEBHOOKS)") $(if $(STORE),--store "$(STORE)")
 
+real-mode: ## Point the local backend at the real Pey API: charges take real money
+	bash docker/pey-mode.sh live
+
+fake-mode: ## Point the local backend back at the fake Pey
+	bash docker/pey-mode.sh fake
+
 # --- Lint and static analysis ------------------------------------------------
 
 .PHONY: lint lint-backend lint-infra lint-plugin lint-docker fmt
@@ -79,7 +85,7 @@ lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the p
 
 lint-docker: ## Validate the Compose file and shellcheck the dev environment scripts
 	$(COMPOSE) config --quiet
-	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/wordpress/bootstrap.sh
+	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh
 
 fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 	cd backend && uv run ruff check --fix . && uv run ruff format .
