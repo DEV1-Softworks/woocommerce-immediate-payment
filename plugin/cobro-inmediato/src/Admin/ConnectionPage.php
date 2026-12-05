@@ -198,15 +198,16 @@ final class ConnectionPage {
 
 		echo '</tbody></table>';
 
-		self::render_pey_credentials_form();
+		self::render_pey_webhook_secret_form();
 
 		if ( Connection::is_fixed() ) {
-			echo '<p class="description">' . esc_html__( 'This connection is defined in wp-config.php. To change it or remove it, edit that file.', 'cobro-inmediato' ) . '</p>';
+			echo '<p class="description">' . esc_html__( 'This connection is defined in wp-config.php. To change it or remove it, edit that file. To connect again, remove the four COBRO_INMEDIATO_ constants from it first: a new connection issues new secrets.', 'cobro-inmediato' ) . '</p>';
 			return;
 		}
 
 		echo '<h2>' . esc_html__( 'Connect again', 'cobro-inmediato' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Only needed if the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces the Pey credentials too.', 'cobro-inmediato' ) . '</p>';
+		echo '<p>' . esc_html__( 'Needed to charge with another Pey API key, and when the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces both Pey credentials and the secrets kept in this site.', 'cobro-inmediato' ) . '</p>';
+		echo '<p>' . esc_html__( 'If the API key changes, do it while no order is waiting to be paid: a payment made to a charge of the old key cannot be confirmed with the new one.', 'cobro-inmediato' ) . '</p>';
 		echo '<details class="cobro-inmediato-details"' . ( array() !== $kept ? ' open' : '' ) . '><summary>' . esc_html__( 'I have a new onboarding code', 'cobro-inmediato' ) . '</summary>';
 		self::render_connect_form( array_filter( $kept ) + array( 'backend_url' => $connection->backend_url ), true );
 		echo '</details>';
@@ -313,16 +314,19 @@ final class ConnectionPage {
 	}
 
 	/**
-	 * The form that replaces the Pey credentials at the backend.
+	 * The form that replaces the Pey webhook secret at the backend.
+	 *
+	 * It has no field for a Pey API key, and the backend takes none from a signed request:
+	 * the key decides whose account is paid, and it changes only with an onboarding code.
 	 */
-	private static function render_pey_credentials_form(): void {
-		echo '<h2>' . esc_html__( 'Replace the Pey credentials', 'cobro-inmediato' ) . '</h2>';
-		echo '<p>' . esc_html__( 'After you change the API key or rotate the webhook secret in the Pey portal, enter the new value here. Leave a field empty to keep what the backend has. Neither value is stored in WordPress, and neither can be shown again.', 'cobro-inmediato' ) . '</p>';
+	private static function render_pey_webhook_secret_form(): void {
+		echo '<h2>' . esc_html__( 'Replace the Pey webhook secret', 'cobro-inmediato' ) . '</h2>';
+		echo '<p>' . esc_html__( 'After you rotate the webhook secret in the Pey portal, enter the new one here. It is not stored in WordPress and cannot be shown again.', 'cobro-inmediato' ) . '</p>';
+		echo '<p>' . esc_html__( 'To charge with another Pey API key, connect this store again with a new onboarding code that your operator issues for it. The key cannot be changed from here, so that a copy of what this site keeps is not enough to change the account your buyers pay into.', 'cobro-inmediato' ) . '</p>';
 		printf( '<form method="post" action="%s" autocomplete="off">', esc_url( admin_url( 'admin-post.php' ) ) );
-		self::action_fields( ConnectionActions::PEY_CREDENTIALS );
+		self::action_fields( ConnectionActions::PEY_WEBHOOK_SECRET );
 		echo '<table class="form-table" role="presentation"><tbody>';
-		self::field( 'pey_api_key', __( 'New Pey API key', 'cobro-inmediato' ), 'password', '', __( 'Its webhook URL in the Pey portal must be the one shown above.', 'cobro-inmediato' ), '', false, 'replace' );
-		self::field( 'pey_webhook_secret', __( 'New Pey webhook secret', 'cobro-inmediato' ), 'password', '', __( 'It starts with whsec_.', 'cobro-inmediato' ), '', false, 'replace' );
+		self::field( 'pey_webhook_secret', __( 'New Pey webhook secret', 'cobro-inmediato' ), 'password', '', __( 'It starts with whsec_.', 'cobro-inmediato' ), '', true, 'replace' );
 		echo '</tbody></table>';
 		printf( '<p class="submit"><button type="submit" class="button">%s</button></p>', esc_html__( 'Replace', 'cobro-inmediato' ) );
 		echo '</form>';

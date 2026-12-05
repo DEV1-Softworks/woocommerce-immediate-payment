@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: \n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-04T23:34:09+00:00\n"
+"POT-Creation-Date: 2026-12-05T15:19:24+00:00\n"
 "Project-Id-Version: Cobro Inmediato for WooCommerce 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/DEV1-Softworks/woocommerce-immediate-payment/issues\n"
 "X-Domain: cobro-inmediato\n"
@@ -32,7 +32,10 @@ msgstr ""
 msgid "This store is not connected."
 msgstr ""
 
-msgid "The backend now uses the Pey credentials you entered."
+msgid "The value has a space, a line break or a character that it cannot have. Paste it exactly as you copied it."
+msgstr ""
+
+msgid "The backend now uses the Pey webhook secret you entered."
 msgstr ""
 
 msgid "The connection was forgotten, and the payment method is no longer offered at checkout. The store still exists at the backend: to connect again, ask your operator for a new onboarding code for this store."
@@ -58,24 +61,18 @@ msgstr ""
 msgid "The backend did not connect the store (%1$s, HTTP %2$d). Check the backend URL with your operator."
 msgstr ""
 
-msgid "Pey did not accept the API key. Nothing was changed."
-msgstr ""
-
-msgid "Pey did not answer, so the key could not be checked. Nothing was changed. Try again in a few minutes."
-msgstr ""
-
-msgid "The backend did not accept one of the values. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed."
+msgid "The backend did not accept the value. The webhook secret is the one Pey shows for the webhook URL (it starts with whsec_). Nothing was changed."
 msgstr ""
 
 msgid "The backend no longer accepts this store. Connect it again with a new onboarding code issued for it."
 msgstr ""
 
-msgid "The backend could not be reached or did not answer in time. Try again, and enter both values again: it is not known whether they were replaced."
+msgid "The backend could not be reached or did not answer in time. Try again: it is not known whether the secret was replaced."
 msgstr ""
 
 #. translators: 1: an error code, 2: an HTTP status.
 #, php-format
-msgid "The backend did not replace the Pey credentials (%1$s, HTTP %2$d)."
+msgid "The backend did not replace the Pey webhook secret (%1$s, HTTP %2$d)."
 msgstr ""
 
 msgid "You are not allowed to manage this store's payments."
@@ -144,13 +141,16 @@ msgstr ""
 msgid "Payment method settings"
 msgstr ""
 
-msgid "This connection is defined in wp-config.php. To change it or remove it, edit that file."
+msgid "This connection is defined in wp-config.php. To change it or remove it, edit that file. To connect again, remove the four COBRO_INMEDIATO_ constants from it first: a new connection issues new secrets."
 msgstr ""
 
 msgid "Connect again"
 msgstr ""
 
-msgid "Only needed if the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces the Pey credentials too."
+msgid "Needed to charge with another Pey API key, and when the backend stopped accepting this store or your operator asked you to. It takes a new onboarding code issued for this store, and replaces both Pey credentials and the secrets kept in this site."
+msgstr ""
+
+msgid "If the API key changes, do it while no order is waiting to be paid: a payment made to a charge of the old key cannot be confirmed with the new one."
 msgstr ""
 
 msgid "I have a new onboarding code"
@@ -225,16 +225,13 @@ msgstr ""
 msgid "Connect this store"
 msgstr ""
 
-msgid "Replace the Pey credentials"
+msgid "Replace the Pey webhook secret"
 msgstr ""
 
-msgid "After you change the API key or rotate the webhook secret in the Pey portal, enter the new value here. Leave a field empty to keep what the backend has. Neither value is stored in WordPress, and neither can be shown again."
+msgid "After you rotate the webhook secret in the Pey portal, enter the new one here. It is not stored in WordPress and cannot be shown again."
 msgstr ""
 
-msgid "New Pey API key"
-msgstr ""
-
-msgid "Its webhook URL in the Pey portal must be the one shown above."
+msgid "To charge with another Pey API key, connect this store again with a new onboarding code that your operator issues for it. The key cannot be changed from here, so that a copy of what this site keeps is not enough to change the account your buyers pay into."
 msgstr ""
 
 msgid "New Pey webhook secret"
@@ -323,6 +320,9 @@ msgstr ""
 msgid "Checked with the backend just now: the charge is over, and the order is up to date."
 msgstr ""
 
+msgid "This store's connection is defined in wp-config.php. Remove the four COBRO_INMEDIATO_ constants from that file before connecting: a new connection issues new secrets, and the file would keep the old ones."
+msgstr ""
+
 msgid "The backend URL must be an https address with nothing after the host."
 msgstr ""
 
@@ -332,7 +332,7 @@ msgstr ""
 msgid "The Pey API key and the Pey webhook secret are both required."
 msgstr ""
 
-msgid "Enter the Pey API key, the Pey webhook secret or both."
+msgid "Enter the new Pey webhook secret."
 msgstr ""
 
 msgid "Instant CoDi payments: a QR code, a request sent to the buyer's phone or a payment link. The order is completed as soon as the payment is confirmed."

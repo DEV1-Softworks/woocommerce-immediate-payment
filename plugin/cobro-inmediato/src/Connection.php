@@ -23,7 +23,8 @@ defined( 'ABSPATH' ) || exit;
  * notifications. Each of the four values comes from a `wp-config.php` constant when it
  * is defined (COBRO_INMEDIATO_BACKEND_URL, _STORE_ID, _STORE_SECRET, _NOTIFY_SECRET) and
  * otherwise from one option that is never autoloaded. The Pey API key and the Pey webhook
- * secret are not here or anywhere else in WordPress: they pass through `establish()` once.
+ * secret are not here or anywhere else in WordPress: they pass through `establish()`, and
+ * a rotated webhook secret through `replace_pey_webhook_secret()`, on their way out.
  */
 final class Connection {
 
@@ -82,6 +83,10 @@ final class Connection {
 	 * One request carries the onboarding code and both Pey credentials. Whatever happens,
 	 * the Pey credentials are not stored.
 	 *
+	 * A store whose connection is written in `wp-config.php` is refused before anything is
+	 * sent: the backend would issue new secrets and retire the ones in the file, which
+	 * this code cannot rewrite, and the store would be locked out.
+	 *
 	 * @param string      $backend_url        The backend's address.
 	 * @param string      $onboarding_code    The code the backend's operator issued.
 	 * @param string      $pey_api_key        The merchant's Pey API key.
@@ -97,6 +102,9 @@ final class Connection {
 		#[\SensitiveParameter] string $pey_webhook_secret,
 		?string $site_url = null
 	): self {
+		if ( self::is_fixed() ) {
+			throw new \InvalidArgumentException( esc_html__( 'This store\'s connection is defined in wp-config.php. Remove the four COBRO_INMEDIATO_ constants from that file before connecting: a new connection issues new secrets, and the file would keep the old ones.', 'cobro-inmediato' ) );
+		}
 		$origin   = Address::backend_url( $backend_url, self::http_allowed() );
 		$store_id = Address::store_id_of_code( trim( $onboarding_code ) );
 		if ( null === $origin ) {
@@ -142,44 +150,33 @@ final class Connection {
 	}
 
 	/**
-	 * Replaces the Pey credentials the backend keeps for this store, after the merchant
-	 * changed them in the Pey portal. Like `establish()`, it stores neither.
+	 * Replaces the Pey webhook secret the backend keeps for this store, after the merchant
+	 * rotated it in the Pey portal. Like `establish()`, it stores nothing.
 	 *
-	 * @param string $pey_api_key        The new Pey API key, or empty to keep the one the backend has.
-	 * @param string $pey_webhook_secret The new Pey webhook secret, or empty to keep the one the backend has.
-	 * @throws \InvalidArgumentException When both are empty.
+	 * The Pey API key cannot be replaced this way: the secrets this site keeps must not be
+	 * enough to change the account its buyers pay into. That takes `establish()` with a
+	 * new onboarding code issued for the store.
+	 *
+	 * @param string $pey_webhook_secret The new Pey webhook secret.
+	 * @throws \InvalidArgumentException When it is empty.
 	 * @throws BackendException          When the backend refuses or cannot be reached.
 	 */
-	public function replace_pey_credentials(
-		#[\SensitiveParameter] string $pey_api_key,
-		#[\SensitiveParameter] string $pey_webhook_secret
-	): void {
-		$this->client()->replace_pey_credentials( self::pey_fields( $pey_api_key, $pey_webhook_secret ) );
+	public function replace_pey_webhook_secret( #[\SensitiveParameter] string $pey_webhook_secret ): void {
+		$this->client()->replace_pey_webhook_secret( self::entered_webhook_secret( $pey_webhook_secret ) );
 	}
 
 	/**
-	 * The Pey credentials that were entered, as the fields of the request that replaces them.
+	 * The Pey webhook secret that was entered, without the spaces around it.
 	 *
-	 * @param string $pey_api_key        The new Pey API key, or empty.
-	 * @param string $pey_webhook_secret The new Pey webhook secret, or empty.
-	 * @return array<string, string>
-	 * @throws \InvalidArgumentException When both are empty.
+	 * @param string $pey_webhook_secret What was entered.
+	 * @throws \InvalidArgumentException When nothing was.
 	 */
-	private static function pey_fields(
-		#[\SensitiveParameter] string $pey_api_key,
-		#[\SensitiveParameter] string $pey_webhook_secret
-	): array {
-		$fields = array_filter(
-			array(
-				'pey_api_key'        => trim( $pey_api_key ),
-				'pey_webhook_secret' => trim( $pey_webhook_secret ),
-			),
-			static fn ( string $value ): bool => '' !== $value
-		);
-		if ( array() === $fields ) {
-			throw new \InvalidArgumentException( esc_html__( 'Enter the Pey API key, the Pey webhook secret or both.', 'cobro-inmediato' ) );
+	private static function entered_webhook_secret( #[\SensitiveParameter] string $pey_webhook_secret ): string {
+		$pey_webhook_secret = trim( $pey_webhook_secret );
+		if ( '' === $pey_webhook_secret ) {
+			throw new \InvalidArgumentException( esc_html__( 'Enter the new Pey webhook secret.', 'cobro-inmediato' ) );
 		}
-		return $fields;
+		return $pey_webhook_secret;
 	}
 
 	/**
