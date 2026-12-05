@@ -308,11 +308,12 @@ then translate the new entries in the `.po` and run it again. A unit test fails 
 text of the code has no Spanish translation, a translation dropped a `%s` or a name such as
 CoDi or Pey, or the compiled file is not the one the `.po` gives.
 
-## Not built yet
+## In a real browser
 
-- Simulating a payment on the local stack. Until then a local order is paid by hand, with
-  the backend's own code.
-- Tests of the admin pages and the payment page in a real browser.
+The checkout, the payment page and the admin pages are also driven in Chromium against the
+local store, with payments simulated at the fake Pey: `make e2e`
+([local-development.md](local-development.md#browser-tests)). `make simulate-payment
+ORDER=<number>` does the same by hand for one order.
 
 ## Development
 

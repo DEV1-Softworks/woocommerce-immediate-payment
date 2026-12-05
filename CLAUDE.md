@@ -19,16 +19,16 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 
 - `backend/`: Python 3.13 Lambdas (uv, ruff, mypy --strict, pytest).
 - `infra/`: CDK app in Python. `docker/`: local dev and demo environment. `docs/`: documentation.
-- `plugin/cobro-inmediato/`: the WordPress plugin (PHP 8.2+, WooCommerce 9+).
+- `plugin/cobro-inmediato/`: the WordPress plugin (PHP 8.2+, WooCommerce 9+). `e2e/`: Playwright.
 
 ## Commands
 
 `make help` lists every target. Keep this list in sync when a feature adds one.
 
 - `make setup`: install from lock files. `make fmt`. `make synth` (needs Docker). `make plugin-dist`.
-- `make up` / `down` / `reset`: local store (:8080) connected to its backend (:8787). `make smoke`
-  checks them; `restart-backend`; `wp CMD="plugin list"`; `onboarding-code`; `connect-store`.
-- `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck.
+- `make up` / `down` / `reset`: local store (:8080) and its backend (:8787). Then `smoke`; `restart-backend`; `wp CMD=..`;
+  `onboarding-code`; `connect-store`; `simulate-payment ORDER=7`; `e2e`; `real-mode` / `fake-mode` (`docs/local-development.md`).
+- `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck; tsc.
   `make test`: pytest (backend, infra), PHPUnit (plugin). Per component: `lint-backend`, etc. `make i18n`: plugin texts.
 - One test: `cd backend && uv run pytest tests/test_x.py::test_name`. Pey spec: `make pey-spec-diff`.
 

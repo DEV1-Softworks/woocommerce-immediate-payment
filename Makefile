@@ -17,8 +17,8 @@ help: ## List the available targets
 
 # --- Setup -------------------------------------------------------------------
 
-.PHONY: setup setup-backend setup-infra setup-plugin
-setup: setup-backend setup-infra setup-plugin ## Install every dependency from the lock files
+.PHONY: setup setup-backend setup-infra setup-plugin setup-e2e
+setup: setup-backend setup-infra setup-plugin setup-e2e ## Install every dependency from the lock files
 
 setup-backend: ## Install the backend's Python dependencies
 	cd backend && uv sync --locked
@@ -29,9 +29,12 @@ setup-infra: ## Install the CDK app's Python dependencies and the pinned CDK CLI
 setup-plugin: ## Install the plugin's Composer dependencies
 	cd $(PLUGIN_DIR) && composer install --no-interaction --no-progress
 
+setup-e2e: ## Install Playwright and its Chromium for the browser tests
+	cd e2e && npm ci --no-audit --no-fund && npx playwright install $(if $(CI),--with-deps) chromium
+
 # --- Local store (Docker) ----------------------------------------------------
 
-.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke
+.PHONY: up down reset wp restart-backend onboarding-code connect-store smoke simulate-payment real-mode fake-mode
 up: ## Start the local store at http://localhost:8080 (prints the admin login the first time)
 	$(COMPOSE) up --detach --wait --build
 	$(COMPOSE) run --rm wpcli
@@ -58,10 +61,21 @@ connect-store: ## Connect the local store to the local backend, if it is not (fa
 smoke: ## Check that the running local store and backend are set up as expected
 	bash docker/smoke.sh
 
+simulate-payment: ## Pay a local order at the fake Pey: ORDER=123 [AMOUNT=1.00] [WEBHOOKS=2] [STORE=st_...]
+	@test -n "$(ORDER)" || { echo "Which order? make simulate-payment ORDER=<order number>" >&2; exit 2; }
+	$(COMPOSE) exec -T backend python -m local_adapter.simulate_payment --order "$(ORDER)" \
+		$(if $(AMOUNT),--amount "$(AMOUNT)") $(if $(WEBHOOKS),--webhooks "$(WEBHOOKS)") $(if $(STORE),--store "$(STORE)")
+
+real-mode: ## Point the local backend at the real Pey API: charges take real money
+	bash docker/pey-mode.sh live
+
+fake-mode: ## Point the local backend back at the fake Pey
+	bash docker/pey-mode.sh fake
+
 # --- Lint and static analysis ------------------------------------------------
 
-.PHONY: lint lint-backend lint-infra lint-plugin lint-docker fmt
-lint: lint-backend lint-infra lint-plugin lint-docker ## Run every linter and type checker
+.PHONY: lint lint-backend lint-infra lint-plugin lint-docker lint-e2e fmt
+lint: lint-backend lint-infra lint-plugin lint-docker lint-e2e ## Run every linter and type checker
 
 lint-backend: ## Ruff and mypy --strict on the backend
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy
@@ -74,7 +88,10 @@ lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the p
 
 lint-docker: ## Validate the Compose file and shellcheck the dev environment scripts
 	$(COMPOSE) config --quiet
-	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/wordpress/bootstrap.sh
+	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" koalaman/shellcheck:v0.11.0 /mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh
+
+lint-e2e: ## Type-check the browser tests
+	cd e2e && npx tsc --noEmit
 
 fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 	cd backend && uv run ruff check --fix . && uv run ruff format .
@@ -83,7 +100,7 @@ fmt: ## Auto-format Python (ruff) and PHP (phpcbf)
 
 # --- Tests -------------------------------------------------------------------
 
-.PHONY: test test-backend test-infra test-plugin pey-spec-diff
+.PHONY: test test-backend test-infra test-plugin e2e pey-spec-diff
 test: test-backend test-infra test-plugin ## Run every unit test suite
 
 test-backend: ## Backend unit tests
@@ -94,6 +111,9 @@ test-infra: ## CDK synthesis tests
 
 test-plugin: ## Plugin unit tests (PHPUnit, no WordPress needed)
 	cd $(PLUGIN_DIR) && composer test
+
+e2e: ## Browser tests (Playwright) against the running local store; SLOW=1 adds the expiry test
+	cd e2e && $(if $(SLOW),E2E_SLOW=1) npx playwright test
 
 PEY_SPEC_URL      := https://docs.pey.mx/openapi.json
 PEY_SPEC_SNAPSHOT := backend/tests/contract/pey-openapi.json

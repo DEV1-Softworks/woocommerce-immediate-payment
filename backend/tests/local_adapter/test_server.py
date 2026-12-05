@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from cobro_inmediato.deployment import Deployment, load_deployment, parse_deployment
-from local_adapter.server import MAX_BODY_BYTES, LocalApi, make_server
+from local_adapter.events import HttpRequest
+from local_adapter.server import MAX_BODY_BYTES, HttpResponse, LocalApi, make_server
 
 
 def _echo(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -169,3 +170,51 @@ def test_oversized_body_is_rejected_before_it_is_read(
 
     assert response.status == 413
     assert _json(response) == {"message": "Request Entity Too Large"}
+
+
+def test_a_local_route_is_answered_by_the_adapter_alone(fake_deployment: Deployment) -> None:
+    api = LocalApi(fake_deployment)
+    api.add_local_route(
+        "POST",
+        "/_local/thing",
+        lambda request: HttpResponse(status=202, headers=(), body=request.body[::-1]),
+    )
+
+    def ask(method: str, path: str) -> HttpResponse:
+        return api.handle(
+            HttpRequest(
+                method=method,
+                path=path,
+                query_string="",
+                headers=(),
+                body=b"abc",
+                source_ip="127.0.0.1",
+            )
+        )
+
+    assert (ask("POST", "/_local/thing").status, ask("POST", "/_local/thing").body) == (202, b"cba")
+    # Only that method and that path: the rest is still the deployment's to answer.
+    assert ask("GET", "/_local/thing").status == 404
+    assert ask("POST", "/_local/thing/more").status == 404
+    assert ask("POST", "/v1/echo/1").status == 201
+
+
+def test_a_crashing_local_route_is_a_bare_500(fake_deployment: Deployment) -> None:
+    def crash(request: HttpRequest) -> HttpResponse:
+        raise RuntimeError("secret detail that must not reach the caller")
+
+    api = LocalApi(fake_deployment)
+    api.add_local_route("GET", "/_local/crash", crash)
+
+    answer = api.handle(
+        HttpRequest(
+            method="GET",
+            path="/_local/crash",
+            query_string="",
+            headers=(),
+            body=b"",
+            source_ip="127.0.0.1",
+        )
+    )
+
+    assert (answer.status, json.loads(answer.body)) == (500, {"message": "Internal Server Error"})

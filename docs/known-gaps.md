@@ -66,7 +66,9 @@ question below lets us replace the assumption with the documented behaviour.
    described only in prose pages, and the page on payment links writes `status` in two
    casings. *Assumption:* parse leniently, take only the event type and the id to ask Pey
    about (`transactionId`, `paymentLinkId`), believe nothing else in the payload, and
-   acknowledge unknown event types with a 2xx.
+   acknowledge unknown event types with a 2xx. The events the fake Pey sends for a simulated
+   payment are built from the same prose, so they prove nothing about Pey's real payloads
+   beyond those two ids.
 7. **Failed or rejected charges.** There is no event, and no transaction status, for a push
    request the buyer rejects, a phone not enrolled in CoDi, or an expired QR. Transactions
    are only `PENDING` or `PAID`. *Assumption:* a charge stays pending until our own expiry
@@ -140,3 +142,6 @@ question below lets us replace the assumption with the documented behaviour.
     `FakePeyClient`, and contract tests hold both the client and the fake to a snapshot of
     `openapi.json` (`backend/tests/contract/`); the real-money check ($1 MXN on the demo
     store) is manual. `make pey-spec-diff` shows whether Pey has published a newer spec.
+    Locally, payments are simulated at the fake (`make simulate-payment`, `make e2e`), and
+    `make real-mode` points the local backend at Pey for a payment made by hand
+    ([local-development.md](local-development.md)).

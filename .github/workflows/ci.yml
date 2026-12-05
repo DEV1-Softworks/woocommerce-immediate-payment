@@ -117,6 +117,39 @@ jobs:
       - run: make down
         if: always()
 
+  e2e:
+    name: Browser tests (Playwright, local store, fake Pey)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: make setup-e2e
+      - run: make lint-e2e
+      - name: Start the store from scratch
+        run: make up
+      # With the test that waits for a charge to expire: nothing else proves that path.
+      - run: make e2e SLOW=1
+      - name: Container logs
+        if: failure()
+        run: docker compose -f docker/compose.yml logs --no-color --tail 300
+      # Screenshots and traces of the failed tests. They hold nothing that outlives the
+      # job: the store, its administrator and every credential were made up in it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+      - run: make down
+        if: always()
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-24.04
