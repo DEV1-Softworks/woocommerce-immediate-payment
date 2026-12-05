@@ -134,7 +134,8 @@ def _refused(store_id: str, reason: str) -> ApiError:
 def _header_problem(headers: dict[str, str]) -> str | None:
     """What is wrong with the request's headers, if anything. Needs no data and no secret."""
     # TODO(pey-docs): Pey's docs name `webhook-id` and `webhook-signature` only. Standard
-    # Webhooks, which Pey says it follows, also sends `webhook-timestamp`, and signs it.
+    # Webhooks, which Pey says it follows, also sends `webhook-timestamp`, and signs it
+    # (known gap 14).
     webhook_id = headers.get(HEADER_ID, "")
     if not 0 < len(webhook_id) <= _MAX_ID_HEADER or not webhook_id.isprintable():
         return "malformed webhook id"

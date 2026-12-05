@@ -231,8 +231,8 @@ def _text(fields: dict[str, Any], name: str, max_length: int) -> Secret:
 
 
 def _api_key(fields: dict[str, Any]) -> Secret:
-    # TODO(pey-docs): the format of an API key is not documented, so only its shape as a
-    # header value is checked here. Pey itself says whether it is a key.
+    # TODO(pey-docs): the format of an API key is not documented (known gap 2), so only
+    # its shape as a header value is checked here. Pey itself says whether it is a key.
     return _text(fields, "pey_api_key", MAX_API_KEY_LENGTH)
 
 
