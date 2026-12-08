@@ -119,6 +119,52 @@ jobs:
       - run: make down
         if: always()
 
+  own-server-store:
+    name: Demo store on a server of your own (store.sh, on a proxy's network)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STORE: bash docker/own-server/store.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the store from scratch
+        run: make own-server-store SITE_URL=https://store.example | tee first-run.log
+      - name: The first run shows the administrator's password once
+        run: grep -Eq '^ +Password: [0-9a-f]{24}$' first-run.log
+      # What the other site's reverse proxy does: a request by name on the shared
+      # network, over plain http, for the store's host name.
+      - name: Reach the store as the proxy would
+        run: |
+          image="$($STORE config --images | grep -E '^wordpress:.*-apache$')"
+          docker run --rm --network shared-host --entrypoint curl "$image" \
+            --fail --silent --show-error --header 'Host: store.example' \
+            --header 'X-Forwarded-Proto: https' http://cobro-store/wp-json/ > index.json
+          grep -Fq '"url":"https:\/\/store.example"' index.json
+      - name: Check what the server itself exposes and keeps
+        run: |
+          test "$($STORE port wordpress 80)" = "127.0.0.1:8081"
+          test "$(stat -c '%a' "$HOME/cobro-store/env")" = "600"
+          $STORE run --rm -T wpcli wp plugin is-active cobro-inmediato
+          $STORE run --rm -T wpcli wp plugin is-active woocommerce
+      - name: Run it again (nothing restarts, no password is shown)
+        run: |
+          before="$($STORE ps --quiet wordpress)"
+          make own-server-store | tee second-run.log
+          test "$($STORE ps --quiet wordpress)" = "$before"
+          grep -q 'The store already has this code.' second-run.log
+          if grep -Eq 'Password: [0-9a-f]{24}' second-run.log; then
+            echo "::error::The second run printed a password."
+            exit 1
+          fi
+      - name: Container logs
+        if: failure()
+        run: $STORE logs --no-color --tail 200
+      - name: Stop the store
+        if: always()
+        run: $STORE down --volumes
+
   e2e:
     name: Browser tests (Playwright, local store, fake Pey)
     runs-on: ubuntu-24.04
