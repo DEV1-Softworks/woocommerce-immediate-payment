@@ -73,6 +73,12 @@ real-mode: ## Point the local backend at the real Pey API: charges take real mon
 fake-mode: ## Point the local backend back at the fake Pey
 	bash docker/pey-mode.sh fake
 
+# --- Demo store on a server of your own (docs/deployment.md) -------------------
+
+.PHONY: own-server-store
+own-server-store: ## Start or update the demo store on a server whose proxy already ends HTTPS (SITE_URL=https://... the first time)
+	$(if $(SITE_URL),COBRO_SITE_URL="$(SITE_URL)") bash docker/own-server/store.sh up
+
 # --- Lint and static analysis ------------------------------------------------
 
 .PHONY: lint lint-backend lint-infra lint-plugin lint-docker lint-e2e fmt
@@ -90,9 +96,11 @@ lint-plugin: ## PHP syntax lint, WordPress Coding Standards and PHPStan on the p
 lint-docker: ## Validate the Compose files and shellcheck the scripts of the local and the demo store
 	$(COMPOSE) config --quiet
 	COBRO_DB_PASSWORD=x COBRO_SITE_URL=https://store.example COBRO_RELEASE_DIR=/release docker compose -f infra/demo_store/compose.yml config --quiet
+	COBRO_DB_PASSWORD=x COBRO_SITE_URL=https://store.example COBRO_RELEASE_DIR=/release COBRO_PROXY_NETWORK=shared-host COBRO_PROXY_ALIAS=cobro-store \
+		docker compose -f infra/demo_store/compose.yml -f docker/own-server/compose.yml config --quiet
 	docker run --rm -v "$(CURDIR)/docker:/mnt:ro" -v "$(CURDIR)/infra/demo_store:/demo:ro" \
 		-v "$(CURDIR)/infra/rehearsal:/rehearsal:ro" koalaman/shellcheck:v0.11.0 \
-		/mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh \
+		/mnt/smoke.sh /mnt/connect-store.sh /mnt/pey-mode.sh /mnt/wordpress/bootstrap.sh /mnt/own-server/store.sh \
 		/demo/provision.sh /demo/cobro-store /rehearsal/inside.sh \
 		/rehearsal/shims/aws /rehearsal/shims/systemctl /rehearsal/shims/swapon /rehearsal/shims/mkswap
 
