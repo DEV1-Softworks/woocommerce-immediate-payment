@@ -130,9 +130,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Start the store from scratch
-        run: make own-server-store SITE_URL=https://store.example | tee first-run.log
+        run: |
+          make own-server-store SITE_URL=https://store.example | tee first-run.log
       - name: The first run shows the administrator's password once
-        run: grep -Eq '^ +Password: [0-9a-f]{24}$' first-run.log
+        run: |
+          grep -Eq '^ +Password: [0-9a-f]{24}$' first-run.log
       # What the other site's reverse proxy does: a request by name on the shared
       # network, over plain http, for the store's host name.
       - name: Reach the store as the proxy would
