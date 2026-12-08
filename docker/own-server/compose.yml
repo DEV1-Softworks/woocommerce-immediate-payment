@@ -1,0 +1,29 @@
+# The demo store on a server of your own, next to a site that already owns ports 80 and
+# 443 (docs/deployment.md, "The demo store on a server of your own"). It goes on top of
+# infra/demo_store/compose.yml, the store that runs in AWS, and changes two things.
+#
+# Never started by hand: `store.sh` in this directory runs Docker Compose with both files
+# and with the settings it keeps in COBRO_STORE_HOME.
+
+services:
+  # The other site's reverse proxy ends HTTPS and reaches WordPress by this name, on a
+  # Docker network both projects join. WordPress's own port is published to the server
+  # itself only: store.sh sets COBRO_HTTP_PORT to a loopback address.
+  wordpress:
+    networks:
+      default:
+      proxy:
+        aliases:
+          - ${COBRO_PROXY_ALIAS:?}
+
+  wpcli:
+    environment:
+      COBRO_MAILPIT_URL: "port 8025 of the server, on 127.0.0.1 (an SSH tunnel reaches it)"
+      # Empty: there is no Secrets Manager here. The first run generates the
+      # administrator's password and prints it once, as on the local store.
+      COBRO_ADMIN_PASSWORD_SOURCE: ""
+
+networks:
+  proxy:
+    name: ${COBRO_PROXY_NETWORK:?}
+    external: true

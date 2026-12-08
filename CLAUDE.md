@@ -27,6 +27,7 @@ as a product Pey can run from its own AWS account with one `cdk deploy`, never a
 
 - `make setup`: install from lock files. `make fmt`. `make synth` (needs Docker). `make plugin-dist`.
 - AWS (`docs/deployment.md`): `make cdk-bootstrap`; `deploy`; `destroy`; `rehearse-demo-store` (provisioning, no AWS).
+  `own-server-store SITE_URL=https://..`: the demo store on a server with its own proxy, not AWS.
 - `make up` / `down` / `reset`: local store (:8080, backend :8787). Then `smoke`; `restart-backend`; `wp CMD=..`; `onboarding-code`; `connect-store`; `simulate-payment ORDER=7`; `e2e`; `real-mode` / `fake-mode` (`docs/local-development.md`).
 - `make lint`: ruff + mypy (backend, infra); PHP lint + PHPCS + PHPStan (plugin); shellcheck; tsc. `make test`:
   pytest (backend, infra), PHPUnit (plugin). Per component: `lint-backend`, etc. `make i18n`: plugin texts.
