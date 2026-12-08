@@ -10,6 +10,10 @@ paths:
 - `make lint-plugin` must pass: syntax lint, PHPCS with the WordPress standard
   (`phpcs.xml.dist`), PHPStan level 8 with WordPress and WooCommerce stubs. CI also runs
   WordPress Plugin Check in strict mode on the output of `make plugin-dist`, so warnings fail.
+- `Tested up to` in `readme.txt` must be the newest WordPress, or Plugin Check fails. Raise
+  it only in a pull request whose browser tests pass: the `e2e` job in CI updates the local
+  store to that version before it runs them, because the WordPress image can be a release
+  behind.
 - `make test-plugin` runs PHPUnit without WordPress: `tests/fakes/` stands in for the few
   functions the plugin calls. Add a fake only for a function the code under test calls, and
   keep logic out of classes that cannot be tested that way (`Gateway`, `BlocksPayment`).
