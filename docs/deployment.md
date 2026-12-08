@@ -14,6 +14,7 @@
 - [How the demo store is built](#how-the-demo-store-is-built)
 - [Operating the demo store](#operating-the-demo-store)
 - [When the demo store fails to deploy](#when-the-demo-store-fails-to-deploy)
+- [The demo store on a server of your own](#the-demo-store-on-a-server-of-your-own)
 - [Deleting everything](#deleting-everything)
 - [Changing how the store is provisioned](#changing-how-the-store-is-provisioned)
 
@@ -227,6 +228,88 @@ the association's execution history. The script says which step it was at; the l
 log does not exist, the script never ran: the instance did not register with Systems
 Manager, or could not fetch the archives. After fixing the cause, `make deploy` again (or
 `make destroy STACKS=CobroInmediatoDemoStore` first, to start clean).
+
+## The demo store on a server of your own
+
+The demo store stack costs about 18 USD a month. If you already run a server with
+another site on it, the same store can live there instead and the stack can be left out.
+**The backend does not change: it is still deployed with the CDK.** This is another home
+for the optional demo store only, and it is not part of what `make deploy` does.
+
+What the server needs:
+
+- Docker Engine with the Compose plugin, `git`, `make` and `curl`, and memory to spare:
+  the stack in AWS gives the store 2 GB of its own.
+- A reverse proxy that already owns ports 80 and 443, ends HTTPS for the store's host name
+  and runs in a container, so that it can join a Docker network (`shared-host`). It must
+  pass the `Host` header unchanged.
+- A DNS record for the store's host name that points to the server.
+
+Deploy the backend alone, from your machine, and say so on every later deployment (a
+deployment without the argument adds the demo store stack again):
+
+```sh
+make deploy CDK_ARGS="-c demoStore=false"
+```
+
+On the server, as a user who may use Docker, always the same one:
+
+```sh
+git clone https://github.com/DEV1-Softworks/woocommerce-immediate-payment.git
+cd woocommerce-immediate-payment
+make own-server-store SITE_URL=https://tienda.example.com
+```
+
+[`store.sh`](../docker/own-server/store.sh) copies the plugin and the store's files to
+`~/cobro-store`, starts the containers of the demo store (the same
+[`compose.yml`](../infra/demo_store/compose.yml), with
+[two changes](../docker/own-server/compose.yml)), installs WordPress and WooCommerce with
+the script the local store uses, and asks the store for a page. **The first run prints the
+administrator's password, once.** Then:
+
+1. Point the proxy at the store: the host name goes to `cobro-store:80` on the Docker
+   network `shared-host`. The last lines of the output say so with your values.
+2. Open the store's address and connect it, as in
+   [Connecting the demo store](#connecting-the-demo-store).
+
+How it differs from the store in AWS:
+
+| | In AWS | On your server |
+| --- | --- | --- |
+| HTTPS | CloudFront, at an address of its own | Your proxy and your certificate |
+| Reached through | Port 80, from CloudFront only | The Docker network; WordPress's port is published on `127.0.0.1:8081` only |
+| Administrator's password | Secrets Manager | Printed once by the first run |
+| Database password | `/opt/cobro-inmediato/env` | `~/cobro-store/env`, readable by that user only |
+| Operated with | Systems Manager and `cobro-store` | SSH and `store.sh` |
+| Updated by | `make deploy` | `git pull`, then `make own-server-store` |
+
+Operating it, from the checkout:
+
+```sh
+bash docker/own-server/store.sh ps
+bash docker/own-server/store.sh logs --tail 100 wordpress
+bash docker/own-server/store.sh wp cobro-inmediato status
+make own-server-store                        # after git pull: the plugin's new code
+bash docker/own-server/store.sh down         # stop it; add --volumes to delete its data
+```
+
+- Running `make own-server-store` again with the same code restarts nothing. With new
+  code it replaces the WordPress containers, which takes the store away for a few seconds.
+- `COBRO_PROXY_NETWORK`, `COBRO_PROXY_ALIAS` and `COBRO_HTTP_PORT` change the network's
+  name, the store's name on it and the local port. They are remembered, like the address.
+- Mailpit listens on `127.0.0.1:8025` of the server: read it through an SSH tunnel
+  (`ssh -L 8025:127.0.0.1:8025 <server>`).
+- Everything the store holds is in two Docker volumes of the project
+  `cobro-inmediato-demo`. Nothing backs them up.
+- What the store in AWS has and this one has not: an instance of its own, a role that
+  keeps AWS credentials away from the containers, and a firewall that only lets
+  CloudFront in. Here the store shares a machine with the other site, and a WordPress that
+  is broken into is on the same server as that site.
+
+What was tried: CI starts the store this way from scratch on Ubuntu, reaches it by name on
+the shared network as a proxy would, and runs the command again (the
+`own-server-store` job). **Nobody has run it behind a real proxy with a real certificate
+yet**, nor connected such a store to a deployed backend.
 
 ## Deleting everything
 

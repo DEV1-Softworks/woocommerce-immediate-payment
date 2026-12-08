@@ -84,3 +84,8 @@ paths:
 - No test deploys to AWS. `make rehearse-demo-store` (`infra/rehearsal/`) runs the
   association's commands in an Amazon Linux container with stand-ins for the AWS CLI and
   systemd; CI runs it on arm64. Extend its checks when provisioning gains a step.
+- `docker/own-server/` is another home for the same store, on a server whose own reverse
+  proxy ends HTTPS: `store.sh` runs `infra/demo_store/compose.yml` with a small override,
+  without AWS. It is not a second way to deploy the product: the backend always deploys
+  with the CDK. A change to `infra/demo_store/compose.yml` or `docker/wordpress/` changes
+  that store too: the `own-server-store` job in CI starts it from scratch.
